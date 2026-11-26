@@ -1,23 +1,24 @@
 <template>
   <div class="template-channel-navigation">
     <a-button-group class="template-channel-navigation__primary" role="group" :aria-label="t('messageNotification.templates.channelFilter')">
-      <a-button v-for="group in groups" :key="group.key" :disabled="disabled" :class="{ 'is-active': group.key === activeGroup?.key }" :aria-pressed="group.key === activeGroup?.key" :title="`${group.label} · ${group.statusText}`" :aria-label="`${group.label} · ${group.statusText}`" @click="selectGroup(group.key)">
+      <a-button v-for="group in groups" :key="group.key"
+        :disabled="disabled || (group.key === 'dingTalk' && group.configurationState === 'loading')"
+        :class="{ 'is-active': group.key === activeGroup?.key }" :aria-pressed="group.key === activeGroup?.key" :title="`${group.label} · ${group.statusText}`" :aria-label="`${group.label} · ${group.statusText}`" @click="selectGroup(group.key)">
         <a-badge :status="group.configurationState === 'ready' ? 'success' : 'default'" />
         <span>{{ group.label }}</span>
       </a-button>
     </a-button-group>
-    <a-tabs v-if="subChannels.length" :active-key="value" size="small" @change="selectChannel">
-      <a-tab-pane v-for="channel in subChannels" :key="channel.id" :tab="channel.label" :disabled="disabled" />
+    <a-tabs v-if="subChannels.length" :active-key="activeTabKey" size="small" @change="selectChannel">
+      <a-tab-pane v-for="tab in subChannels" :key="tab.key" :tab="tab.label" :disabled="disabled" />
     </a-tabs>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { NotificationChannel, NotificationLoadState } from '../../shared'
-import { useTemplateChannelNavigation } from '../hooks/useTemplateChannelNavigation'
-const props = defineProps<{ channels: NotificationChannel[]; value: string; configurationStates: Readonly<Record<string, NotificationLoadState>>; disabled?: boolean }>()
-const emit = defineEmits<{ (event: 'change', id: string): void }>()
-const { t, groups, activeGroup, subChannels, selectGroup, selectChannel } = useTemplateChannelNavigation(props, emit)
+import { useTemplateChannelNavigation, type TemplateChannelNavigationProps } from '../hooks/useTemplateChannelNavigation'
+const props = defineProps<TemplateChannelNavigationProps & { disabled?: boolean }>()
+const emit = defineEmits<{ (event: 'change', id: string, configId?: string): void }>()
+const { t, groups, activeGroup, subChannels, activeTabKey, selectGroup, selectChannel } = useTemplateChannelNavigation(props, emit)
 </script>
 
 <style scoped>

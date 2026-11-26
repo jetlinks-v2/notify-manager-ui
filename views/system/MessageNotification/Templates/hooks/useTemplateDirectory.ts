@@ -6,6 +6,7 @@ import { buildTemplateDirectory, filterTemplateDirectory, flattenTemplateDirecto
 
 interface DirectoryProps {
   templates: NotificationTemplate[]; businessTypes: NoticeChannelConfig[]; selectedId: string
+  configId?: string
   state: NotificationLoadState; directoryState: NotificationLoadState; disabled?: boolean
 }
 interface DirectoryEvents { (event: 'select', id: string): void; (event: 'reload'): void }
@@ -19,7 +20,7 @@ export function useTemplateDirectory(props: DirectoryProps, emit: DirectoryEvent
   const directoryFailure = computed(() => ['unavailable', 'forbidden', 'error'].includes(props.directoryState))
   const tree = computed(() => buildTemplateDirectory(props.templates, props.businessTypes, {
     other: t('messageNotification.templates.otherGroup'),
-  }, t))
+  }, t, props.configId))
   const allNodes = computed(() => flattenTemplateDirectory(tree.value))
   const visibleTemplates = computed(() => filterTemplateDirectory(tree.value, search.value))
   const expandedKeys = computed(() => flattenTemplateDirectory(visibleTemplates.value)
@@ -31,7 +32,7 @@ export function useTemplateDirectory(props: DirectoryProps, emit: DirectoryEvent
     const node = matches.find(item => item.key === currentNodeKey.value) || matches[0]
     return node ? [node.key] : []
   })
-  // 深链或渠道切换定位子模板时展开其祖先；普通展开操作不改变当前编辑对象。
+  // 深链或渠道切换定位业务 / 模板时展开所属分类；普通展开操作不改变当前编辑对象。
   watch([() => props.selectedId, tree], () => {
     const selected = selectedKeys.value[0]
     collapsedKeys.value = collapsedKeys.value.filter(key => {

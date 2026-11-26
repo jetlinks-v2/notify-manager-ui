@@ -15,6 +15,8 @@ const requests = []
 const remoteApi = {
   queryAliyunSmsTemplates_api: async id => { requests.push(['smsTemplates', id]); return { result: [{ templateCode: 'SMS_1', templateName: 'Alarm', templateContent: 'Alarm ${detail.targetName}' }] } },
   queryAliyunSmsSigns_api: async id => { requests.push(['smsSigns', id]); return { result: [] } },
+  queryDingTalkCorpDepartments_api: async id => { requests.push(['dingTalkDepartments', id]); return { success: true, result: [] } },
+  queryDingTalkCorpUsers_api: async id => { requests.push(['dingTalkUsers', id]); return { success: true, result: [] } },
   queryWechatCorpDepartments_api: async id => { requests.push(['departments', id]); return { result: [] } },
   queryWechatCorpUsers_api: async id => { requests.push(['users', id]); return { result: [] } },
   queryWechatCorpTags_api: async id => { requests.push(['tags', id]); return { result: [] } },
@@ -24,12 +26,13 @@ const dependencies = {
   vue, 'vue-i18n': { useI18n: () => ({ t: (key, args) => args?.name ? `Example ${args.name}` : key }) },
   '@notify-manager-ui/api/notice-center': remoteApi,
   '@jetlinks-web/core': { request: {} },
+  '@jetlinks-web-core/components/DocumentHelp': { __esModule: true, default: () => null },
 }
 const cache = new Map()
 
 // Execute the real presentation and form adapters; all I/O and sample data stay inside this fixture.
 function load(filename) {
-  if (filename.endsWith('/definition/templateDefaults.ts')) return { prototypePreviewExamples: () => samples }
+  if (filename.replaceAll('\\', '/').endsWith('/definition/templateDefaults.ts')) return { prototypePreviewExamples: () => samples }
   if (cache.has(filename)) return cache.get(filename)
   let source = readFileSync(filename, 'utf8')
   if (filename.endsWith('.vue')) source = compileScript(parse(source, { filename }).descriptor, { id: filename, inlineTemplate: true }).content
@@ -52,6 +55,7 @@ function load(filename) {
 const { createTemplateDraft, buildTemplatePayload } = load(resolve(templateRoot, 'model.ts'))
 const { useTemplateEditor } = load(resolve(templateRoot, 'hooks/useTemplateEditor.ts'))
 const { useTemplatePreview, templatePreviewExample } = load(resolve(templateRoot, 'hooks/useTemplatePreview.ts'))
+const { useTemplateVariablePanel } = load(resolve(templateRoot, 'hooks/useTemplateVariablePanel.ts'))
 const { templateTextSegments, templateTextBlocks } = load(resolve(templateRoot, 'hooks/useTemplateMessageText.ts'))
 const draftFor = (type, provider, template = {}) => createTemplateDraft({
   id: 'template-one', name: 'Saved', configId: 'config-one', type, provider, template,
@@ -65,6 +69,33 @@ function editor(draft, overrides = {}) {
   return { props, value, stop: () => scope.stop() }
 }
 const flush = async () => { await Promise.resolve(); await Promise.resolve(); await vue.nextTick() }
+
+test('business preview leaves unavailable recovery time and legacy detail aliases empty without rewriting saved declarations', () => {
+  const draft = draftFor('email', 'embedded', { subject: 'Alarm', text: '${targetName}|${detail.targetName}|${detail.relieveTime}' })
+  draft.variables.push({ id: 'targetName', name: '设备名称', defaultValue: 'invented' },
+    { id: 'detail.relieveTime', name: '解除时间', type: 'date', defaultValue: '2026-01-01', expands: { mockValue: '2026-01-01' } })
+  const original = JSON.stringify(draft)
+  const preview = useTemplatePreview({ draft, business: { provider: 'alarm-device' } })
+  assert.equal(preview.text.value, '|Camera 218|')
+  assert.equal(JSON.stringify(draft), original)
+})
+
+test('business variable panel hides duplicate legacy aliases and recovery-only fields, and exposes optional descriptions', async () => {
+  const Panel = load(resolve(templateRoot, 'components/TemplateVariablePanel.vue')).default
+  const draft = draftFor('email', 'embedded', { subject: 'Alarm', text: '${targetName}' })
+  draft.variables[0].name = '设备名称'
+  draft.variables.push({ id: 'targetName', name: '设备名称' }, { id: 'detail.relieveTime', name: '解除时间' })
+  const props = { draft, business: { provider: 'alarm-device' }, variables: [
+    { id: 'detail.targetName', name: '设备名称' },
+    { id: 'detail.propertyUnit', name: '属性单位', description: '仅配置物模型单位时可用' },
+  ] }
+  const original = JSON.stringify(draft)
+  const html = await renderToString(vue.createSSRApp({ render: () => vue.h(Panel, props) }))
+  assert.equal((html.match(/class="template-variables__name"[^>]*>\{设备名称\}/g) || []).length, 1)
+  assert.ok(!html.includes('${targetName}') && !html.includes('解除时间'))
+  assert.ok(html.includes('仅配置物模型单位时可用'))
+  assert.equal(JSON.stringify(draft), original)
+})
 
 test('attachment actions declare real variables without persisting preview defaults or duplicating metadata', () => {
   const variable = { id: 'detail.imageUrl', name: '图片', type: 'file', defaultValue: 'https://example.test/sample.png', expands: { businessType: 'image', mockValue: 'preview' } }
@@ -108,7 +139,7 @@ async function renderPreview(props) {
 test('known provider forms use actual fields, keep extensions and do not dirty untouched drafts', () => {
   for (const [type, provider, field] of [
     ['dingTalk', 'dingTalkMessage', 'agentId'], ['dingTalk', 'dingTalkRobotWebHook', 'messageType'],
-    ['weixin', 'corpMessage', 'toParty'], ['voice', 'aliyun', 'templateCode'], ['sms', 'aliyunSms', 'signName'], ['webhook', 'http', 'body'],
+    ['weixin', 'corpMessage', 'message'], ['voice', 'aliyun', 'templateCode'], ['sms', 'aliyunSms', 'signName'], ['webhook', 'http', 'body'],
   ]) {
     const draft = draftFor(type, provider, { contextAsBody: false, vendorExtra: { keep: true } })
     const baseline = JSON.stringify(draft)
@@ -145,6 +176,25 @@ test('robot editing publishes the selected message shape and keeps stored extens
   assert.deepEqual(payload.vendorExtra, { keep: true })
   assert.equal(item.props.draft.provider, 'dingTalkRobotWebHook')
   item.stop()
+})
+
+test('work template editors hide channel recipients and do not read communication directories', async () => {
+  requests.length = 0
+  for (const [type, provider, fields] of [
+    ['dingTalk', 'dingTalkMessage', ['departmentIdList', 'userIdList', 'toAllUser']],
+    ['weixin', 'corpMessage', ['toParty', 'toUser', 'toTag']],
+  ]) {
+    const draft = draftFor(type, provider, { agentId: '1', [fields[0]]: 'stored', message: 'Message' })
+    const savedJson = draft.templateJson
+    const item = editor(draft, { configs: [configFor(draft), { ...configFor(draft), id: 'config-two' }] })
+    try {
+      assert.ok(item.value.fields.value.every(field => !fields.includes(field.key)))
+      item.props.draft.configId = 'config-two'
+      await flush()
+      assert.equal(item.props.draft.templateJson, savedJson)
+    } finally { item.stop() }
+  }
+  assert.deepEqual(requests, [])
 })
 
 test('SMS remote options use only an exact readable configuration and selected templates update content', async () => {
@@ -287,6 +337,101 @@ test('examples respect date and numeric formats without changing saved variable 
   const before = JSON.stringify(draft)
   assert.equal(useTemplatePreview({ draft }).text.value, '90.1')
   assert.equal(JSON.stringify(draft), before)
+})
+
+test('available legacy variables share formatted business examples even before insertion', () => {
+  const draft = draftFor('email', 'embedded', { subject: 'Saved', text: '${detail.targetName}' })
+  const variables = [
+    { id: 'targetName', name: '设备名称' }, { id: 'detail.targetName', name: '设备名称' },
+    { id: 'alarmTime', type: 'date', format: 'yyyy/MM/dd' },
+    { id: 'propertyValue', type: 'double', format: '%.2f' },
+    { id: 'relieveTime', defaultValue: '' }, { id: 'detail.relieveTime', defaultValue: '' },
+    { id: 'unknown', expands: { mockValue: '  ' }, defaultValue: '' },
+  ]
+  const before = JSON.stringify({ draft, variables, payload: buildTemplatePayload(draft) })
+  const panel = useTemplateVariablePanel({ draft, variables })
+  const rows = new Map(panel.groups.value.flatMap(group => group.rows).map(row => [row.id, row.sample]))
+  assert.equal(rows.get('targetName'), 'Camera 218')
+  assert.equal(rows.get('targetName'), rows.get('detail.targetName'))
+  assert.equal(rows.get('alarmTime'), '2026/01/01')
+  assert.equal(rows.get('propertyValue'), '90.13')
+  for (const id of ['relieveTime', 'detail.relieveTime', 'unknown']) assert.equal(rows.get(id), '—')
+  assert.equal(draft.variables.some(variable => variable.id === 'targetName'), false)
+  assert.equal(JSON.stringify({ draft, variables, payload: buildTemplatePayload(draft) }), before)
+})
+
+test('panel and body preserve explicit samples, zero and false while empty samples fall back', () => {
+  const draft = draftFor('email', 'embedded', { subject: 'Saved', text: '${targetName}|${detail.targetName}|${zero}|${off}|${blank}|${unknown}' })
+  draft.variables = [
+    { id: 'targetName', expands: { mockValue: 'Explicit sample' }, defaultValue: 'Default name' },
+    { id: 'detail.targetName', expands: { mockValue: '' }, defaultValue: 'Default name' },
+    { id: 'zero', expands: { mockValue: 0 }, defaultValue: '1' },
+    { id: 'off', expands: { mockValue: false }, defaultValue: 'true' },
+    { id: 'blank', expands: { mockValue: '  ' }, defaultValue: 'Fallback sample' },
+    { id: 'unknown', name: 'Custom value', defaultValue: '' },
+  ]
+  const before = JSON.stringify({ draft, payload: buildTemplatePayload(draft) })
+  const rows = new Map(useTemplateVariablePanel({ draft, variables: [] }).groups.value
+    .flatMap(group => group.rows).map(row => [row.id, row.sample]))
+  assert.deepEqual(Object.fromEntries(rows), {
+    targetName: 'Explicit sample', 'detail.targetName': 'Camera 218', zero: '0', off: 'false', blank: 'Fallback sample', unknown: '—',
+  })
+  assert.equal(useTemplatePreview({ draft }).text.value, 'Explicit sample|Camera 218|0|false|Fallback sample|Example Custom value')
+  assert.equal(JSON.stringify({ draft, payload: buildTemplatePayload(draft) }), before)
+})
+
+test('business preview fills missing date metadata while preserving explicit timestamp and custom formats', () => {
+  const timestamp = new Date(2026, 0, 1, 12, 0, 0).getTime()
+  for (const [metadata, expected] of [
+    [{}, '2026-01-01 12:00:00'],
+    [{ type: '' }, '2026-01-01 12:00:00'],
+    [{ type: 'date', format: 'timestamp' }, String(timestamp)],
+    [{ type: 'date', expands: { format: 'yyyy/MM/dd HH:mm' } }, '2026/01/01 12:00'],
+    [{ type: 'long' }, '2026-01-01 12:00:00'],
+    [{ type: 'long', format: '%s' }, String(timestamp)],
+  ]) {
+    const draft = draftFor('email', 'embedded', { text: '${detail.alarmTime}' })
+    draft.variables = [{ id: 'detail.alarmTime', ...metadata, expands: { ...metadata.expands, mockValue: timestamp } }]
+    const before = JSON.stringify(draft)
+    const preview = useTemplatePreview({ draft, business: { provider: 'alarm-device' } })
+    assert.equal(preview.text.value, expected)
+    assert.equal(JSON.stringify(draft), before)
+  }
+})
+
+test('time defaults match across variable samples, preview and save without editing existing formats', () => {
+  const timestamp = new Date(2026, 10, 22, 15, 30, 47).getTime()
+  const dateFormat = 'yyyy-MM-dd HH:mm:ss'
+  const availableVariables = [
+    { id: 'detail.eventTime', type: 'date', expands: { mockValue: timestamp, format: dateFormat } },
+    { id: 'detail.timestamp', type: 'date', expands: { mockValue: timestamp, format: dateFormat } },
+    { id: 'detail.completedAt', type: 'date' },
+    { id: 'detail.explicit', type: 'date', expands: { format: dateFormat } },
+  ]
+  const ids = ['detail.eventTime', 'detail.timestamp', 'detail.completedAt', 'detail.explicit']
+  const draft = draftFor('email', 'embedded', { subject: 'Time', text: ids.map(id => '${' + id + '}').join('|') })
+  draft.variables = [
+    { id: 'detail.timestamp', type: 'long' },
+    { id: 'detail.explicit', type: 'date', format: '', expands: { mockValue: timestamp, format: 'timestamp' } },
+  ]
+  const before = structuredClone(draft)
+  const business = { provider: 'system-event' }
+  const panel = useTemplateVariablePanel({ draft, business, variables: availableVariables })
+  const rows = new Map(panel.groups.value.flatMap(group => group.rows).map(item => [item.id, item.sample]))
+  assert.equal(rows.get('detail.eventTime'), '2026-11-22 15:30:47')
+  assert.equal(rows.get('detail.timestamp'), rows.get('detail.eventTime'))
+  assert.equal(rows.get('detail.completedAt'), '2026-01-01 12:00:00')
+  assert.equal(rows.get('detail.explicit'), String(timestamp))
+  const preview = useTemplatePreview({ draft, business, availableVariables })
+  assert.equal(preview.text.value, ids.map(id => rows.get(id)).join('|'))
+  const payload = buildTemplatePayload(draft, undefined, { baseline: before, available: availableVariables })
+  assert.deepEqual(new Map(payload.variableDefinitions.map(({ id, type, format }) => [id, [type, format]])), new Map([
+    ['detail.eventTime', ['date', dateFormat]],
+    ['detail.timestamp', ['date', dateFormat]],
+    ['detail.completedAt', ['date', dateFormat]],
+    ['detail.explicit', ['date', 'timestamp']],
+  ]))
+  assert.deepEqual(draft, before)
 })
 
 test('sender requires the exact configuration and previews never read credentials', () => {
@@ -441,4 +586,78 @@ test('changed Vue components compile and remain within the repository size const
       assert.match(source, /v-html="safeBody"/)
     } else assert.doesNotMatch(source, /v-html/)
   }
+})
+
+test('all channel editors list only referenced variables in the active template fields', () => {
+  const cases = [
+    ['email', 'embedded', { subject: '${shared}', text: '<p>${shared}</p><img src="${image}">', attachments: [{ name: '${filename}', location: '${image}' }] }, ['shared', 'image', 'filename']],
+    ['dingTalk', 'dingTalkMessage', { message: '${a}\n${a}${b}', userIdList: ['${recipient}'] }, ['a', 'b']],
+    ['dingTalk', 'dingTalkRobotWebHook', { messageType: 'link', link: { title: '${a}', text: '${b}', messageUrl: '${url}' }, markdown: { text: '${inactive}' } }, ['a', 'url', 'b']],
+    ['weixin', 'corpMessage', { message: '${a}\n${b}', toParty: '${recipient}' }, ['a', 'b']],
+    ['sms', 'aliyunSms', { message: '${a} ${supplierAlias} ${a}' }, ['a', 'supplierAlias']],
+    ['voice', 'aliyun', { templateType: 'tts', ttsCode: '${code}', message: '${a} ${supplierAlias} ${a}' }, ['code', 'a', 'supplierAlias']],
+    ['voice', 'aliyun', { templateType: 'voice', message: '${inactive}' }, []],
+    ['webhook', 'http', { contextAsBody: false, body: { '${a}': ['${a}', '${b}'] } }, ['a', 'b']],
+    ['webhook', 'http', { contextAsBody: true, body: '${inactive}' }, []],
+    ['extension', 'custom', { content: { '${a}': ['${b}', '${a}'] } }, ['a', 'b']],
+  ]
+  for (const [type, provider, content, ids] of cases) {
+    const draft = draftFor(type, provider, content)
+    const before = JSON.stringify(draft)
+    const item = editor(draft, { availableVariables: ids.slice(0, 1).map(id => ({ id, type: 'date' })) })
+    assert.deepEqual(item.value.usedVariables.value.map(row => row.id), ids, provider)
+    if (ids.length) assert.equal(item.value.usedVariables.value[0].format, 'yyyy-MM-dd HH:mm:ss', provider)
+    assert.equal(JSON.stringify(draft), before)
+    item.stop()
+  }
+})
+
+test('format edits follow the selected ID and persist independently of labels, samples and recipient declarations', () => {
+  const draft = draftFor('email', 'embedded', { subject: '${one} ${two}', text: '${one} ${recipient}' })
+  draft.variables = [
+    { id: 'one', name: '同名', type: 'date', expands: { format: 'yyyy-MM-dd', keep: true }, defaultValue: 'original' },
+    { id: 'recipient', type: 'user' }, { id: 'standalone', type: 'file', required: true },
+  ]
+  const baseline = structuredClone(draft)
+  const available = [{ id: 'two', name: '同名', type: 'string', defaultValue: 'example' }]
+  const item = editor(draft, { availableVariables: available })
+  assert.deepEqual(item.value.usedVariables.value.slice(0, 2).map(({ name, format }) => [name, format]), [['同名', 'yyyy-MM-dd'], ['同名', '%s']])
+  item.value.changeVariableType('two', 'double')
+  assert.equal(item.value.usedVariables.value[1].format, '%.2f')
+  item.value.changeVariableFormat('two', '%.3f')
+  item.value.changeVariableType('one', 'string')
+  item.value.changeVariableType('one', 'date')
+  assert.equal(item.value.usedVariables.value[0].format, 'yyyy-MM-dd HH:mm:ss')
+  item.value.changeVariableFormat('one', 'timestamp')
+  item.props.draft.text = 'body'
+  assert.deepEqual(item.value.usedVariables.value.map(row => row.id), ['one', 'two'])
+  item.props.draft.subject += ' ${typed}'
+  const declarations = () => buildTemplatePayload(item.props.draft, undefined, { baseline, available }).variableDefinitions
+  const saved = declarations()
+  const date = saved.find(row => row.id === 'one')
+  assert.deepEqual(date.expands, { format: 'timestamp', keep: true })
+  assert.equal(date.defaultValue, 'original')
+  assert.deepEqual(saved.find(row => row.id === 'two'), { id: 'two', name: '同名', type: 'double', format: '%.3f' })
+  assert.deepEqual(saved.find(row => row.id === 'typed'), { id: 'typed', name: 'typed', type: 'string', format: '%s' })
+  assert.ok(saved.some(row => row.id === 'recipient') && saved.some(row => row.id === 'standalone'))
+  item.props.draft.subject = '${two}'
+  assert.deepEqual(item.value.usedVariables.value.map(row => row.id), ['two'])
+  assert.equal(declarations().some(row => row.id === 'one'), false)
+  item.props.disabled = true
+  item.value.changeVariableFormat('two', '%.0f')
+  assert.equal(item.value.usedVariables.value[0].format, '%.3f')
+  assert.equal(available[0].defaultValue, 'example')
+  item.stop()
+})
+
+test('legacy formats and references in provider-only fields survive unrelated content edits', () => {
+  const draft = draftFor('email', 'embedded', { subject: '${time} ${value} ${target}', text: 'Body', sendTo: ['${target}'] })
+  draft.variables = [{ id: 'time', type: 'date' }, { id: 'value', type: 'double' }, { id: 'target', defaultValue: 'existing' }]
+  const baseline = structuredClone(draft)
+  draft.subject = '${time} ${value}'
+  const item = editor(draft)
+  assert.deepEqual(item.value.usedVariables.value.map(row => row.format), ['yyyy-MM-dd HH:mm:ss', '%s'])
+  const saved = buildTemplatePayload(draft, undefined, { baseline, available: [] })
+  assert.deepEqual(saved.variableDefinitions.find(row => row.id === 'target'), { id: 'target', defaultValue: 'existing' })
+  item.stop()
 })

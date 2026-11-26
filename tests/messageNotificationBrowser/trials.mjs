@@ -1,4 +1,4 @@
-import { beginChannelEdit, saveChannelDraft, cancelChannelEdit } from './channelEditing.mjs'
+import { beginChannelEdit, saveChannelDraft, cancelChannelEdit, channelField } from './channelEditing.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -11,7 +11,7 @@ const baseURL = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:9200'
 const output = process.env.SMOKE_OUTPUT || '/tmp/channel-unified-browser'
 const entry = new URL(`/@fs${fileURLToPath(new URL('./index.html', import.meta.url))}`, baseURL)
 const report = { assertions: [], screenshots: [], errors: [], blockedRequests: [] }
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, channel: process.env.SMOKE_CHROMIUM_CHANNEL })
 await mkdir(output, { recursive: true })
 const pass = value => report.assertions.push(value)
 const button = (scope, text) => scope.getByRole('button', { name: new RegExp(`^${text.split('').join('\\s*')}$`) })
@@ -34,18 +34,19 @@ async function open(extra = '', record = trialRecords[0]) {
     }
     return route.continue()
   })
-  await page.goto(`${entry.href}?unifiedTests&permission=no-template&writeDelay=900${extra}#/channels?channel=${record.type}:${record.provider}&configId=${record.id}`)
-  await page.waitForFunction(() => document.documentElement.dataset.notificationSmoke === 'ready')
-  await page.locator('.channel-configuration').waitFor()
+  await page.goto(`${entry.href}?unifiedTests&permission=no-template&writeDelay=900${extra}#/channels?channel=${record.type}:${record.provider}&configId=${record.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 })
+  await page.waitForFunction(() => document.documentElement.dataset.notificationSmoke === 'ready', undefined, { timeout: 30000 })
+  await page.locator(hasConfigurationList(record) ? '.channel-configurations' : '.channel-configuration').waitFor()
   return page
 }
+const hasConfigurationList = record => record.type === 'webhook' || record.provider === 'dingTalkRobotWebHook'
 async function choose(page, record) {
   await page.evaluate(record => window.__notificationSmoke.router.push({ name: 'system/MessageNotification/Channels', query: { channel: `${record.type}:${record.provider}`, configId: record.id } }), record)
-  await page.locator('.channel-configuration').waitFor()
-  await eventually(async () => assert.equal(await button(page, '发送测试消息').isEnabled(), true))
+  await page.locator(hasConfigurationList(record) ? '.channel-configurations' : '.channel-configuration').waitFor()
+  await eventually(async () => assert.equal(await button(page, hasConfigurationList(record) ? '测试' : '发送测试消息').isEnabled(), true))
 }
 async function show(page) {
-  await button(page, '发送测试消息').click()
+  await button(page, await page.locator('.channel-configurations').count() ? '测试' : '发送测试消息').click()
   const dialog = page.getByRole('dialog')
   await dialog.waitFor()
   await eventually(async () => assert.match(await dialog.innerText(), /发给自己|发送到当前配置/))
@@ -58,21 +59,21 @@ async function snapshot(page, name) {
 }
 try {
   if (!process.env.TRIAL_SETTINGS_ONLY) {
-    const page = await open()
-    for (const record of trialRecords.filter(item => !['officialMessage', 'aliyun'].includes(item.provider))) {
+    const page = await open('&dingTalkRecipients')
+    const directoryTime = new Date()
+    await page.clock.setFixedTime(directoryTime)
+    for (const record of trialRecords.filter(item => item.provider !== 'officialMessage')) {
       await choose(page, record)
       await beginChannelEdit(page)
       assert.equal(await page.locator('.inline-edit-field__trigger').count(), 0)
-      assert.ok(await page.locator('.inline-edit-field__editor').count() > 0)
+      assert.ok(await page.locator(hasConfigurationList(record) ? '.channel-configuration-modal input' : '.inline-edit-field__editor').count() > 0)
       await cancelChannelEdit(page)
       assert.equal(await page.evaluate(() => window.__notificationSmoke.calls.filter(([method]) => method === 'updateConfig').length), 0)
-      await page.getByRole('button', { name: '更多操作' }).click()
-      assert.doesNotMatch(await page.locator('.ant-dropdown:visible').innerText(), /管理模[板版]/)
-      await page.locator('.notification-channels__heading h2').click()
+      assert.equal(await page.locator('.notification-channels__heading').getByRole('button', { name: '更多操作' }).count(), 0)
       const dialog = await show(page)
       assert.match(await dialog.innerText(), /发一条测试 ·/)
       assert.equal(await dialog.locator('textarea, .ant-select').count(), 0)
-      const vendor = record.provider === 'aliyunSms'
+      const vendor = ['aliyunSms', 'aliyun'].includes(record.provider)
       if (vendor) assert.match(await dialog.innerText(), /实际内容以服务商模板为准/)
       else assert.match(await dialog.innerText(), /隔离验证平台/)
       await eventually(async () => assert.equal(await button(dialog, '发送').isEnabled(), true))
@@ -88,12 +89,69 @@ try {
       const payload = (await sends(page)).at(-1)[1]
       assert.equal(payload.configId, record.id)
       assert.equal(payload.template.id, undefined)
+      if (record.provider === 'dingTalkRobotWebHook') assert.equal(Object.hasOwn(payload.template.template, 'at'), false)
       if (record.provider === 'dingTalkMessage') assert.equal(payload.template.template.userIdList, 'self_dingTalkMessage')
       if (record.provider === 'corpMessage') assert.equal(payload.template.template.toUser, 'self_corpMessage')
+      if (record.provider === 'aliyun') {
+        assert.equal(payload.template.template.templateType, 'tts')
+        assert.equal(payload.template.template.templateCode, 'TTS_FIXTURE')
+        assert.equal(payload.template.template.ttsCode, 'TTS_FIXTURE')
+        assert.equal(payload.template.template.calledNumber, '13800138000')
+        assert.deepEqual(payload.context, { name: '测试用户' })
+      }
       await button(dialog, '关闭').click()
       await dialog.waitFor({ state: 'hidden' })
     }
-    pass('All six supported providers share the modal, saved target rules, submitted feedback and template-free menu/permissions')
+    pass('All seven supported providers share the modal, saved target rules, submitted feedback and template-free menu/permissions')
+    const recipientChannels = trialRecords.filter(record => ['dingTalkMessage', 'corpMessage'].includes(record.provider))
+    await page.evaluate(() => {
+      const { failures, deniedPermissions } = window.__notificationSmoke
+      failures.add('dingTalkUsers')
+      deniedPermissions.add('system/MessageNotification/Channels:bind')
+    })
+    for (const record of recipientChannels) {
+      const dingTalk = record.provider === 'dingTalkMessage'
+      const queryCall = dingTalk ? ['remoteOption', `/notifier/dingtalk/corp/${record.id}/users`] : ['members', record.id]
+      const queryCount = () => page.evaluate(([method, target]) => window.__notificationSmoke.calls
+        .filter(([name, value]) => name === method && value === target).length, queryCall)
+      await choose(page, record)
+      const dialog = await show(page)
+      const before = await queryCount()
+      if (!dingTalk) assert.equal(before, 1, 'the WeCom summary has loaded the member directory')
+      await dialog.getByRole('radio', { name: '其他接收人', exact: true }).check()
+      assert.equal(await button(dialog, '发送').isDisabled(), true)
+      const member = dialog.getByRole('combobox', { name: '其他接收人', exact: true })
+      if (dingTalk) {
+        await dialog.getByText(/通讯录加载失败/).waitFor()
+        assert.equal(await member.isDisabled(), true)
+        await page.evaluate(() => window.__notificationSmoke.failures.delete('dingTalkUsers'))
+        await button(dialog, '重新加载').click()
+      }
+      const target = dingTalk ? 'fixture-user-a' : 'corp-manual'
+      await member.click()
+      await member.fill(dingTalk ? '测试用户甲' : target)
+      await page.locator('.ant-select-dropdown:visible .ant-select-item-option').getByText(`(${target})`, { exact: false }).click()
+      await button(dialog, '发送').click()
+      await dialog.getByText('已提交，请检查接收端', { exact: true }).waitFor()
+      const [, payload] = (await sends(page)).at(-1)
+      assert.equal(payload.configId, record.id)
+      assert.equal(payload.template.template[dingTalk ? 'userIdList' : 'toUser'], target)
+      assert.equal(await queryCount(), before + (dingTalk ? 2 : 0))
+      await button(dialog, '关闭').click()
+      await dialog.waitFor({ state: 'hidden' })
+      if (!dingTalk) {
+        await page.clock.setFixedTime(new Date(directoryTime.getTime() + 30_000))
+        const reopened = await show(page)
+        await reopened.getByRole('radio', { name: '其他接收人', exact: true }).check()
+        const recipient = reopened.getByRole('combobox', { name: '其他接收人', exact: true })
+        await eventually(async () => assert.equal(await recipient.isEnabled(), true))
+        assert.equal(await queryCount(), before + 1)
+        await button(reopened, '取消').click()
+        await reopened.waitFor({ state: 'hidden' })
+      }
+    }
+    await page.evaluate(() => window.__notificationSmoke.deniedPermissions.delete('system/MessageNotification/Channels:bind'))
+    pass('DingTalk retries directory reads and WeCom reuses the summary until expiry. Both send only the selected member.')
     await choose(page, trialRecords[0])
     let dialog = await show(page)
     await dialog.getByRole('radio', { name: '其他接收人', exact: true }).check()
@@ -153,14 +211,55 @@ try {
     pass('Email, phone and exact-configuration bindings distinguish missing data from failed reads and allow retry')
 
   }
+  const corpPage = await open('&missingTestSettings', trialRecords.find(record => record.provider === 'corpMessage'))
+  const corpAgentId = corpPage.getByRole('textbox', { name: 'AgentId', exact: true })
+  for (const language of ['zh', 'en', 'ja']) {
+    await corpPage.evaluate(language => { window.__notificationSmoke.i18n.global.locale.value = language }, language)
+    const testLabel = await corpPage.evaluate(() => window.__notificationSmoke.i18n.global.t('messageNotification.channels.test'))
+    assert.equal(await button(corpPage, testLabel).isEnabled(), true)
+    assert.equal(await corpPage.locator('.channel-configuration input').count(), 2)
+    await corpAgentId.waitFor()
+    assert.deepEqual(await corpPage.locator('[data-help-section]').evaluateAll(sections => sections.map(section => section.dataset.helpSection)), ['corpId', 'corpSecret', 'weixinAgentId'])
+  }
+  await corpPage.evaluate(() => { window.__notificationSmoke.i18n.global.locale.value = 'zh' })
+  const incompleteWeChat = await show(corpPage)
+  await incompleteWeChat.getByText(/请先在渠道配置中补齐.*AgentId/).waitFor()
+  assert.equal(await button(incompleteWeChat, '发送').isDisabled(), true)
+  await button(incompleteWeChat, '去改配置').click()
+  await incompleteWeChat.waitFor({ state: 'hidden' })
+  await corpPage.locator('[data-help-section="weixinAgentId"][aria-current="true"]').waitFor()
+  assert.deepEqual(await sends(corpPage), [])
+  await corpPage.locator('.channel-configuration input').first().fill('updated-corp-fixture')
+  await corpAgentId.fill('8000001')
+  await saveChannelDraft(corpPage)
+  await corpPage.locator('.notification-channels__footer .ant-btn-primary:disabled:not(.ant-btn-loading)').waitFor()
+  assert.deepEqual(await corpPage.evaluate(() => window.__notificationSmoke.configs.find(row => row.provider === 'corpMessage').configuration), {
+    corpId: 'updated-corp-fixture', corpSecret: 'fixture-only', alarmTemplateDefaults: { agentId: '8000001' },
+  })
+  await corpPage.setViewportSize({ width: 390, height: 844 })
+  assert.equal(await corpPage.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  await snapshot(corpPage, 'corp-agent-id-mobile')
+  const wechatTrial = await show(corpPage)
+  await eventually(async () => assert.equal(await button(wechatTrial, '发送').isEnabled(), true))
+  await button(wechatTrial, '发送').click()
+  await eventually(async () => assert.equal((await sends(corpPage)).length, 1))
+  const [[, wechatRequest]] = await sends(corpPage)
+  assert.equal(wechatRequest.configId, trialRecords[3].id)
+  assert.equal(wechatRequest.template.template.agentId, '8000001')
+  assert.equal(wechatRequest.template.template.toUser, 'self_corpMessage')
+  await corpPage.close()
+  pass('WeCom trials show the missing AgentId and use it after saving through the channel form on mobile')
+
   const voicePage = await open('', trialRecords[5])
   for (const language of ['zh', 'en', 'ja']) {
     await voicePage.evaluate(language => { window.__notificationSmoke.i18n.global.locale.value = language }, language)
+    const labels = await voicePage.evaluate(() => ['messageNotification.channels.test', 'messageNotification.channels.groups.test', 'messageNotification.channelTest.fields.parameters'].map(key => window.__notificationSmoke.i18n.global.t(key)))
     await beginChannelEdit(voicePage)
     assert.equal(await voicePage.locator('.inline-edit-field__value').count(), 1, 'provider remains readonly')
+    assert.equal(await voicePage.getByText(labels[1], { exact: true }).count(), 0)
+    assert.equal(await voicePage.locator('.channel-test-settings').count(), 0)
     await cancelChannelEdit(voicePage)
-    const labels = await voicePage.evaluate(() => ['messageNotification.channels.test', 'messageNotification.channels.groups.test', 'messageNotification.channelTest.fields.parameters'].map(key => window.__notificationSmoke.i18n.global.t(key)))
-    assert.equal(await button(voicePage, labels[0]).count(), 0)
+    assert.equal(await button(voicePage, labels[0]).isEnabled(), true)
     assert.equal(await voicePage.getByText(labels[1], { exact: true }).count(), 0)
     assert.equal(await voicePage.getByText(labels[2], { exact: true }).count(), 0)
     assert.match(await voicePage.locator('.channel-configuration').innerText(), /AccessKey/)
@@ -171,32 +270,64 @@ try {
   await snapshot(voicePage, 'voice-configuration-mobile')
   assert.equal(await voicePage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false)
   assert.deepEqual(await voicePage.evaluate(() => window.__notificationSmoke.configs.find(row => row.id === 'trial-aliyun').configuration), trialRecords[5].configuration)
-  assert.equal((await sends(voicePage)).length, 0)
+  await beginChannelEdit(voicePage)
+  await voicePage.getByRole('textbox', { name: 'AccessKey ID', exact: true }).fill('updated-voice-fixture-key')
+  assert.equal(await voicePage.getByRole('region', { name: '消息模板默认配置', exact: true }).count(), 0)
+  await saveChannelDraft(voicePage)
+  await voicePage.locator('.notification-channels__footer .ant-btn-primary:disabled:not(.ant-btn-loading)').waitFor()
+  assert.deepEqual(await voicePage.evaluate(() => window.__notificationSmoke.configs.find(row => row.id === 'trial-aliyun').configuration.testTemplate), trialRecords[5].configuration.testTemplate)
+  const voiceDialog = await show(voicePage)
+  await voiceDialog.getByRole('radio', { name: '其他接收人', exact: true }).check()
+  await voiceDialog.getByRole('textbox', { name: '其他接收人', exact: true }).fill('13900139000')
+  await button(voiceDialog, '发送').click()
+  await voiceDialog.getByText('已提交，请检查接收端', { exact: true }).waitFor()
+  assert.equal((await sends(voicePage)).length, 1)
+  assert.equal((await sends(voicePage))[0][1].template.template.calledNumber, '13900139000')
   await voicePage.close()
-  pass('Aliyun voice hides channel trials and sample settings in all languages and retains saved configuration on desktop and mobile')
+  pass('Aliyun voice restores trials while hiding test settings in all languages; credential saves preserve templates and mobile trials use the chosen recipient')
+  const missingVoicePage = await open('&missingTestSettings', trialRecords[5])
+  const missingVoiceDialog = await show(missingVoicePage)
+  assert.equal(await button(missingVoiceDialog, '发送').isDisabled(), true)
+  assert.match(await missingVoiceDialog.innerText(), /语音模板编号/)
+  assert.equal((await sends(missingVoicePage)).length, 0)
+  await missingVoicePage.close()
+  pass('Voice configurations without saved test templates retain the entry and explain why sending is unavailable')
   const officialPage = await open('', trialRecords[7])
-  if (!await officialPage.locator('.channel-help').count()) await button(officialPage, '配置说明').click()
+  await officialPage.locator('.channel-help').waitFor()
+  await eventually(async () => assert.deepEqual(await officialPage.evaluate(() => {
+    const query = window.__notificationSmoke.router.currentRoute.value.query
+    return { channel: query.channel, configId: query.configId }
+  }), { channel: 'weixin:corpMessage', configId: trialRecords[3].id }))
   for (const language of ['zh', 'en', 'ja']) {
     await officialPage.evaluate(language => { window.__notificationSmoke.i18n.global.locale.value = language }, language)
-    await beginChannelEdit(officialPage)
-    await cancelChannelEdit(officialPage)
-    const labels = await officialPage.evaluate(() => ['messageNotification.channels.test', 'messageNotification.channels.groups.test', 'messageNotification.channelTest.fields.parameters'].map(key => window.__notificationSmoke.i18n.global.t(key)))
-    assert.equal(await button(officialPage, labels[0]).count(), 0)
-    assert.equal(await officialPage.getByText(labels[1], { exact: true }).count(), 0)
-    assert.equal(await officialPage.getByText(labels[2], { exact: true }).count(), 0)
-    assert.equal(await officialPage.locator('.channel-help__steps > li').count(), 3)
-    assert.match(await officialPage.locator('.channel-help').innerText(), /AppID/)
-    assert.match(await officialPage.locator('.channel-help').innerText(), /AppSecret/)
-    assert.match(await officialPage.locator('.channel-help').innerText(), /mp\.weixin\.qq\.com/)
+    const label = language === 'zh' ? '微信' : 'WeChat'
+    const node = officialPage.locator('.notification-channels__tree .ant-tree-treenode').filter({ has: officialPage.locator('.notification-channels__node-label', { hasText: new RegExp(`^${label}$`) }) })
+    assert.equal(await node.count(), 1)
+    assert.equal(await node.locator('.ant-tree-indent-unit').count(), 0)
+    assert.equal(await node.locator('.ant-tree-switcher-noop').count(), 1)
+    assert.equal(await node.locator('.ant-tree-node-selected').count(), 1)
+    assert.doesNotMatch(await officialPage.locator('.notification-channels__tree').innerText(), /officialMessage|微信服务号/)
+    await officialPage.locator('[data-help-section="weixinAgentId"]').waitFor()
+    assert.match(await officialPage.locator('.channel-help').innerText(), /corpId/i)
+    assert.doesNotMatch(await officialPage.locator('.channel-help').innerText(), /mp\.weixin\.qq\.com/)
   }
   await officialPage.evaluate(() => { window.__notificationSmoke.i18n.global.locale.value = 'zh' })
-  await snapshot(officialPage, 'official-account-configuration')
+  await choose(officialPage, trialRecords[0])
+  await officialPage.locator('.notification-channels__tree .notification-channels__node-label').filter({ hasText: /^微信$/ }).click()
+  await eventually(async () => assert.equal(await officialPage.evaluate(() => window.__notificationSmoke.router.currentRoute.value.query.channel), 'weixin:corpMessage'))
+  assert.match(await officialPage.locator('.channel-help').innerText(), /corpId/i)
+  await snapshot(officialPage, 'wechat-single-level-navigation')
   await officialPage.setViewportSize({ width: 390, height: 844 })
-  await snapshot(officialPage, 'official-account-configuration-mobile')
+  await officialPage.locator('.notification-channels__mobile-nav').click()
+  assert.doesNotMatch(await officialPage.locator('.ant-select-dropdown:visible').innerText(), /officialMessage|微信服务号/)
+  await officialPage.keyboard.press('Escape')
+  await snapshot(officialPage, 'wechat-single-level-navigation-mobile')
   assert.equal(await officialPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false)
+  assert.equal(await officialPage.evaluate(() => window.__notificationSmoke.calls.some(([method, payload]) =>
+    method === 'getConfigMetadata' && payload?.provider === 'officialMessage' || method === 'getConfig' && payload === 'trial-officialMessage')), false)
   assert.equal((await sends(officialPage)).length, 0)
   await officialPage.close()
-  pass('Official-account configuration hides channel trials and sample settings, with localized AppID/AppSecret guidance on desktop and mobile')
+  pass('Official-account links open the corporate editor; WeChat is a localized selectable root leaf and mobile options hide official accounts')
   const smsPage = await open('', trialRecords[4])
   for (const language of ['zh', 'en', 'ja']) {
     await smsPage.evaluate(language => { window.__notificationSmoke.i18n.global.locale.value = language }, language)
@@ -211,8 +342,9 @@ try {
   await beginChannelEdit(smsPage)
   const accessKey = smsPage.getByRole('textbox', { name: 'AccessKey ID', exact: true })
   await accessKey.fill('updated-fixture-key')
+  assert.equal(await smsPage.getByRole('region', { name: '消息模板默认配置', exact: true }).count(), 0)
   await saveChannelDraft(smsPage)
-  await smsPage.locator('.notification-channels__footer').waitFor({ state: 'hidden' })
+  await smsPage.locator('.notification-channels__footer .ant-btn-primary:disabled:not(.ant-btn-loading)').waitFor()
   const savedSettings = await smsPage.evaluate(() => window.__notificationSmoke.configs.find(row => row.id === 'trial-aliyunSms').configuration.testTemplate)
   assert.deepEqual(savedSettings, trialRecords[4].configuration.testTemplate)
   const smsDialog = await show(smsPage)
@@ -245,7 +377,8 @@ try {
     await control.fill(value)
     await settingsPage.locator('.notification-channels__heading h2').click()
     await saveChannelDraft(settingsPage)
-    await control.waitFor({ state: 'hidden' })
+    await settingsPage.locator('.notification-channels__footer .ant-btn-primary:disabled:not(.ant-btn-loading)').waitFor()
+    assert.equal(await control.inputValue(), value)
     const trial = await show(settingsPage)
     await eventually(async () => assert.equal(await button(trial, '发送').isEnabled(), true))
     await button(trial, '取消').click()

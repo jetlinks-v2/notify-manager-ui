@@ -295,6 +295,25 @@ test('channel directory and metadata endpoints preserve opaque type/provider IDs
   assert.deepEqual(calls.at(-1), { method: 'post', url: '/notifier/config/_query/no-paging', data: {} })
 })
 
+test('the saved SMS account supplies the exact approved template text and signature', async t => {
+  const template = { templateCode: 'SMS_1', auditStatus: 'AUDIT_STATE_PASS', templateContent: '审核原文 ${message} ' }
+  const sign = { signName: '签名', auditStatus: 'AUDIT_STATE_PASS' }
+  const get = t.mock.method(request, 'get', async url => ({ success: true, result: url.endsWith('/templates') ? [template] : [sign] }))
+  const load = (code = 'SMS_1', signName = '签名') => api.getSmsTemplateContent('account/1', code, signName)
+  assert.equal(await load(), template.templateContent)
+  assert.deepEqual(get.mock.calls.map(call => call.arguments[0]), ['/notifier/sms/aliyun/account%2F1/templates', '/notifier/sms/aliyun/account%2F1/signs'])
+  assert.equal(await load('SMS_OTHER'), undefined)
+  assert.equal(await load('SMS_1', '其他签名'), undefined)
+  sign.auditStatus = 'AUDIT_STATE_INIT'
+  assert.equal(await load(), undefined)
+  sign.auditStatus = 'AUDIT_STATE_PASS'
+  template.auditStatus = 'AUDIT_STATE_NOT_PASS'
+  assert.equal(await load(), undefined)
+  template.auditStatus = 'AUDIT_STATE_PASS'
+  template.templateContent = ' '
+  assert.equal(await load(), undefined)
+})
+
 test('real ConfigMetadata property/type responses normalize without dropping provider fields', async () => {
   for (const [id, metadata] of Object.entries(channelWireMetadata)) {
     response = { success: true, result: structuredClone(metadata) }
@@ -358,6 +377,15 @@ test('configuration failures keep the backend message and suppress duplicate glo
   assert.deepEqual(calls[0], { method: 'remove', url: '/notifier/config/smtp%2Fid', data: undefined, options: { hiddenError: true } })
 })
 
+test('deletion cleanup reuses the existing template and delivery binding endpoints', async () => {
+  await api.deleteBusinessChannel('binding/id')
+  await api.deleteTemplate('template/id')
+  assert.deepEqual(calls, [
+    { method: 'remove', url: '/notify/channel/binding%2Fid', data: undefined, options: { hiddenError: true } },
+    { method: 'remove', url: '/notifier/template/template%2Fid', data: undefined, options: { hiddenError: true } },
+  ])
+})
+
 test('inline send reuses content endpoint and current email follows personal-center identity precedence', async () => {
   const template = { name: 'Selected built-in', type: 'email', provider: 'embedded', template: { subject: 'subject', text: 'body', sendTo: [] } }
   const context = { sendTo: ['recipient@example.test'] }
@@ -377,20 +405,53 @@ test('inline send reuses content endpoint and current email follows personal-cen
 
 
 test('business template endpoints encode opaque record IDs and save only the selected channel', async () => {
-  const payload = { channel: { providerId: 'scope/id', channelProvider: 'notifier-email', state: 'enabled', channelConfiguration: { notifierId: 'smtp-exact' } }, template: { id: 'stored-exact', configId: 'smtp-exact', type: 'email', provider: 'embedded', template: { subject: 'Subject', text: 'Body' } } }
+  const payload = {
+    channel: { id: 'binding/id', providerId: 'scope/id', name: 'Email', channelProvider: 'notifier-email', state: 'enabled',
+      channelConfiguration: { templateId: 'stored-exact', notifierId: 'smtp-exact' } },
+    template: { id: 'stored-exact', configId: 'smtp-exact', type: 'email', provider: 'embedded', template: { subject: 'Subject', text: 'Body' } },
+  }
   response = { success: true, result: payload }
   assert.deepEqual(await api.getBusinessTemplate('scope/id', 'notifier-email'), payload)
   assert.deepEqual(await api.saveBusinessTemplate('scope/id', 'notifier-email', payload), payload)
-  await api.setBusinessEnabled('business/code', true)
-  await api.setBusinessEnabled('scope/id', false)
+  const change = { ...payload.channel, state: 'disabled' }
+  response.result = undefined
+  await api.saveBusinessChannel('scope/id', change)
   assert.deepEqual(calls.map(call => [call.method, call.url]), [
     ['get', '/notify/channel/scope%2Fid/notifier-email/_query-with-template'],
     ['put', '/notify/channel/scope%2Fid/notifier-email/_save-with-template'],
-    ['post', '/notify/channel/business%2Fcode/enable'], ['post', '/notify/channel/scope%2Fid/disable'],
+    ['patch', '/notify/channel/scope%2Fid'],
   ])
   assert.deepEqual(calls[1].data, payload)
+  assert.deepEqual(calls[2].data, [change])
   response = { success: false, status: 403 }
   await assert.rejects(api.saveBusinessTemplate('scope/id', 'notifier-email', payload))
+})
+
+test('built-in inbox discovery and repair use channel APIs without a template payload', async () => {
+  response.result = [{ id: 'notifier-email', name: '邮件' }]
+  assert.equal(await api.queryInsideMailChannel(), undefined)
+  response.result.push({ id: 'inside-mail', name: '站内信' })
+  const channel = await api.queryInsideMailChannel()
+  assert.deepEqual(channel, { channelProvider: 'inside-mail', name: '站内信', state: 'enabled' })
+  await api.saveBusinessChannel('scope/id', channel)
+  assert.deepEqual(calls.map(({ method, url }) => [method, url]), [
+    ['get', '/notify/channel/providers'], ['get', '/notify/channel/providers'], ['patch', '/notify/channel/scope%2Fid'],
+  ])
+  assert.deepEqual(calls.at(-1).data, [channel])
+})
+
+test('first-save response requires the enabled inbox binding and preserves external template validation', async () => {
+  const inbox = { channel: { channelProvider: 'inside-mail', state: 'enabled' } }
+  const request = { provider: { provider: 'scene', state: 'enabled' }, channels: [inbox] }
+  const saved = { channel: { ...inbox.channel, providerId: 'scope-id', id: 'inbox-id', state: { value: 'enabled' } }, template: null }
+  response.result = { provider: { id: 'scope-id' }, channels: [saved] }
+  assert.deepEqual(await api.saveBusinessTemplates('scene', request), response.result)
+  for (const channels of [[], [{ ...saved, channel: { ...saved.channel, state: 'disabled' } }],
+    [{ ...saved, channel: { ...saved.channel, providerId: 'another-scope' } }],
+    [saved, { channel: { channelProvider: 'notifier-email' }, template: null }]]) {
+    response.result = { provider: { id: 'scope-id' }, channels }
+    await assert.rejects(api.saveBusinessTemplates('scene', request), { kind: 'error' })
+  }
 })
 
 test('optional credential policy supports absent legacy values, replacement, retention and explicit clearing', () => {
@@ -462,4 +523,15 @@ test('personal phone and notification binding reads distinguish missing, malform
   failure = { response: { status: 403 } }
   await assert.rejects(api.getCurrentPhone(), { kind: 'forbidden' })
   await assert.rejects(api.getCurrentBindings(), { kind: 'forbidden' })
+})
+
+test('only channel and template menu leaves declare the shared notification config asset', () => {
+  const menu = JSON.parse(readFileSync(resolve(root, 'baseMenu.json'), 'utf8'))
+    .flatMap(item => item.children).find(item => item.code === 'system/MessageNotification')
+  for (const leaf of menu.children) {
+    const supportsDataAccess = ['Channels', 'Templates'].some(suffix => leaf.code.endsWith(`/${suffix}`))
+    assert.equal(leaf.supportDataAccess, supportsDataAccess)
+    assert.equal(leaf.accessSupport.value, supportsDataAccess ? 'support' : 'unsupported')
+    assert.deepEqual(leaf.assetTypes, supportsDataAccess ? ['notifyConfig'] : undefined)
+  }
 })

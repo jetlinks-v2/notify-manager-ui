@@ -21,6 +21,9 @@ coreInput.Password = builtinControl('a-input-password')
 coreInput.TextArea = builtinControl('a-textarea')
 const dependencies = {
   vue,
+  '@jetlinks-web-core/components/DocumentHelp': { __esModule: true, default: vue.defineComponent({
+    props: ['code', 'helpKey'], setup: props => () => vue.h('span', { 'data-help-code': props.code, 'data-help-key': props.helpKey }),
+  }) },
   'ant-design-vue': { Input: coreInput, InputNumber: builtinControl('a-input-number'), Select: builtinControl('a-select'), Button: builtinControl('a-button') },
   'vue-i18n': { useI18n: () => ({ t: (key, args) => args ? `${key}:${JSON.stringify(args)}` : key, te: key => Object.hasOwn(locale, key) }) },
   'vue-router': { onBeforeRouteLeave: guard => { routeGuard = guard }, useRoute: () => pageContext.route, useRouter: () => pageContext.router },
@@ -55,13 +58,19 @@ function load(filename) {
 }
 
 const { useChannelCatalog } = load(resolve(root, 'useChannelCatalog.ts'))
+const { channelHelp, channelHelpSection } = load(resolve(root, 'configuration/channelHelp.ts'))
 const { channelDefinition, channelDefaults } = load(resolve(root, 'configuration/channelMetadata.ts'))
 const { emailEncryption, emailEncryptionProperties } = load(resolve(root, 'configuration/emailSettings.ts'))
+const { emailSmtpEndpoints, emailBrandForHost } = load(resolve(root, 'configuration/emailSmtpCatalog.ts'))
 const { useChannelConfiguration } = load(resolve(root, 'useChannelConfiguration.ts'))
 const { useChannelWorkspace } = load(resolve(root, 'useChannelWorkspace.ts'))
+const { ChannelDeletionError, deleteChannelConfiguration } = load(resolve(root, 'configuration/deleteChannelConfiguration.ts'))
+const { useChannelConfigurations } = load(resolve(root, 'configuration/useChannelConfigurations.ts'))
+const { configurationAddress } = load(resolve(root, 'configuration/configurationPresentation.ts'))
 const { createChannelConfigDraft, channelConfigPayload, validateChannelDraft } = load(resolve(root, 'channelSchema.ts'))
 const { useChannelLeaveGuard } = load(resolve(root, 'useChannelLeaveGuard.ts'))
 const { useChannelsPage } = load(resolve(root, 'useChannelsPage.ts'))
+const { readWechatAgentId, validWechatAgentId } = load(resolve(root, 'wechat/templateDefaults.ts'))
 const { useConfigurationPairs } = load(resolve(root, 'useConfigurationPairs.ts'))
 const { notificationChannels, notificationPermissions } = load(resolve(root, '../shared/index.ts'))
 const ChannelConfiguration = load(resolve(root, 'ChannelConfiguration.vue')).default
@@ -94,31 +103,128 @@ function testApi(initial = [email()]) {
   return { api, calls, records }
 }
 
+const cleanupWrites = calls => calls.filter(([method]) => ['deleteBusinessChannel', 'deleteTemplate', 'deleteConfig'].includes(method))
+
+function deletionFixture(target, sibling) {
+  const io = testApi([target, sibling])
+  const templates = new Map([
+    ['stpl_binding-target', { id: 'stpl_binding-target', configId: target.id }],
+    ['standalone', { id: 'standalone', configId: target.id }],
+    ['stpl_binding-sibling', { id: 'stpl_binding-sibling', configId: sibling.id }],
+    ['common', { id: 'common' }],
+  ])
+  const channelProvider = `notifier-${target.type}`
+  const channels = new Map([
+    ['binding-target', { id: 'binding-target', channelProvider, channelConfiguration: { templateId: 'stpl_binding-target' } }],
+    ['binding-sibling', { id: 'binding-sibling', channelProvider, channelConfiguration: { templateId: 'stpl_binding-sibling', notifierId: sibling.id } }],
+  ])
+  const deleteConfig = io.api.deleteConfig
+  Object.assign(io.api, {
+    async queryTemplates(query) { io.calls.push(['queryTemplates', query]); return { data: [...templates.values()] } },
+    async queryTemplateDirectory() { return [{ id: 'business', channels: [...channels.values()] }] },
+    async getTemplate(id) { return templates.get(id) },
+    async deleteBusinessChannel(id) { io.calls.push(['deleteBusinessChannel', id]); channels.delete(id) },
+    async deleteTemplate(id) { io.calls.push(['deleteTemplate', id]); templates.delete(id) },
+    async deleteConfig(id) {
+      if ([...templates.values()].some(template => template.configId === id)) throw new Error('Configuration still referenced')
+      return deleteConfig(id)
+    },
+  })
+  return { ...io, templates, channels, channelProvider }
+}
+
+test('Webhook and DingTalk robot deletion clean only the selected configuration before the server guard', async () => {
+  const webhook = id => ({ id, name: id, type: 'webhook', provider: 'http', configuration: { url: 'https://example.test' } })
+  for (const create of [webhook, robot]) {
+    const target = create('target')
+    const sibling = create('sibling')
+    const io = deletionFixture(target, sibling)
+    const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(true) })
+    await workspace.activate(`${target.type}:${target.provider}`, target.id)
+    assert.equal(await workspace.deleteConfig(), true)
+    assert.deepEqual(io.calls.find(([method]) => method === 'queryTemplates'), ['queryTemplates', {
+      paging: false, terms: [{ column: 'configId', termType: 'eq', value: target.id }],
+    }])
+    assert.deepEqual(cleanupWrites(io.calls), [
+      ['deleteBusinessChannel', 'binding-target'], ['deleteTemplate', 'stpl_binding-target'],
+      ['deleteTemplate', 'standalone'], ['deleteConfig', target.id],
+    ])
+    assert.deepEqual([...io.templates.keys()], ['stpl_binding-sibling', 'common'])
+    assert.deepEqual([...io.channels.keys()], ['binding-sibling'])
+    assert.deepEqual([...io.records.keys()], [sibling.id])
+  }
+})
+
+test('managed template without a confirmed delivery binding stops before any writes', async () => {
+  const io = deletionFixture(robot('target'), robot('sibling'))
+  io.channels.delete('binding-target')
+  await assert.rejects(deleteChannelConfiguration(io.api, 'target', io.channelProvider, new Set(), () => true),
+    error => error instanceof ChannelDeletionError && error.step === 'inspect')
+  assert.deepEqual(cleanupWrites(io.calls), [])
+})
+
+test('template moved to another configuration after discovery leaves its binding untouched', async () => {
+  const io = deletionFixture(robot('target'), robot('sibling'))
+  io.api.getTemplate = async id => ({ id, configId: 'sibling' })
+  await assert.rejects(deleteChannelConfiguration(io.api, 'target', io.channelProvider, new Set(), () => true),
+    error => error instanceof ChannelDeletionError && error.step === 'bindings')
+  assert.deepEqual(cleanupWrites(io.calls), [])
+})
+
+test('failure after removing a binding preserves the configuration and a fresh retry resumes cleanup', async () => {
+  const io = deletionFixture(robot('target'), robot('sibling'))
+  const errors = []
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(true), onMutationError: error => errors.push(error) })
+  await workspace.activate('dingTalk:dingTalkRobotWebHook', 'target')
+  const deleteTemplate = io.api.deleteTemplate
+  io.api.deleteTemplate = async () => { throw new Error('Template deletion failed') }
+  assert.equal(await workspace.deleteConfig(), false)
+  assert.equal(errors[0].step, 'templates')
+  assert.equal(io.records.has('target'), true)
+  assert.deepEqual(cleanupWrites(io.calls), [['deleteBusinessChannel', 'binding-target']])
+  io.api.deleteTemplate = deleteTemplate
+  assert.equal(await workspace.deleteConfig(), true)
+  assert.equal(io.calls.filter(([method]) => method === 'queryTemplates').length, 2)
+  assert.deepEqual(cleanupWrites(io.calls), [
+    ['deleteBusinessChannel', 'binding-target'], ['deleteTemplate', 'stpl_binding-target'],
+    ['deleteTemplate', 'standalone'], ['deleteConfig', 'target'],
+  ])
+})
+
+test('missing template permission leaves configuration deletion under the existing server guard', async () => {
+  const io = deletionFixture(robot('target'), robot('sibling'))
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(false) })
+  await workspace.activate('dingTalk:dingTalkRobotWebHook', 'target')
+  assert.equal(await workspace.deleteConfig(), false)
+  assert.equal(io.records.has('target'), true)
+  assert.equal(io.calls.some(([method]) => method === 'queryTemplates'), false)
+  assert.deepEqual(cleanupWrites(io.calls), [])
+})
+
 // Real pages unmount the form during activation; hook-only tests retain its last mounted entry.
 function configurationProps(workspace) {
   let mountedEntry = workspace.entry.value
   return { get entry() { return mountedEntry = workspace.entry.value ?? mountedEntry }, disabled: false }
 }
 
-test('saved channels are readonly until editing and save all fields in a single write', async () => {
+test('saved channels remain editable before and after a single whole-form save', async () => {
   const io = testApi()
   const workspace = useChannelWorkspace({ api: io.api, permissions: permissions() })
   await workspace.activate('email:embedded')
   const editor = useChannelConfiguration(configurationProps(workspace), workspace.changeField)
-  assert.equal(workspace.editing.value, false)
-  assert.ok(editor.formGroups.value.flatMap(group => group.fields).every(field => field.readonly))
+  assert.equal(workspace.editing.value, true)
+  assert.ok(editor.formGroups.value.flatMap(group => group.fields).every(field => !field.readonly && !field.hint))
   const app = mount(ChannelConfiguration, { entry: workspace.entry.value, disabled: false })
   assert.equal([...walk(app._instance.subTree)].some(node => node.props?.class === 'inline-edit-field__trigger'), false)
   app.unmount()
   workspace.startEditing()
-  assert.equal(editor.editing.value, true)
   assert.ok(editor.formGroups.value.flatMap(group => group.fields).every(field => !field.readonly))
   assert.equal(await workspace.save(), false, 'an unchanged draft does not write')
   editor.changeValue('config:host', 'batch.example.test')
   editor.changeValue('config:port', 2525)
   assert.equal(io.calls.some(([method]) => method === 'updateConfig'), false)
   assert.equal(await workspace.save(), true)
-  assert.equal(workspace.editing.value, false)
+  assert.equal(workspace.editing.value, true)
   assert.equal(workspace.dirty.value, false)
   const writes = io.calls.filter(([method]) => method === 'updateConfig')
   assert.equal(writes.length, 1)
@@ -128,14 +234,14 @@ test('saved channels are readonly until editing and save all fields in a single 
   assert.deepEqual(writes[0][1].configuration.preservedExtension, { value: 1 })
 })
 
-test('cancel restores nested values and errors only for the current cached configuration', async () => {
+test('reset restores nested values and errors only for the current cached configuration', async () => {
   const io = testApi([email(), sms()])
   const workspace = useChannelWorkspace({ api: io.api, permissions: permissions() })
   await workspace.activate('email:embedded')
   workspace.startEditing()
   workspace.changeField('host', 'email-draft.example.test')
   await workspace.activate('sms:aliyunSms')
-  assert.equal(workspace.editing.value, false)
+  assert.equal(workspace.editing.value, true)
   workspace.startEditing()
   const snapshot = workspace.entry.value.snapshot
   workspace.changeField('secret', 'replacement')
@@ -147,12 +253,12 @@ test('cancel restores nested values and errors only for the current cached confi
   assert.equal(workspace.entry.value.draft.configuration.host, 'email-draft.example.test')
   await workspace.activate('sms:aliyunSms')
   assert.equal(workspace.editing.value, true)
-  workspace.cancelEditing()
+  workspace.resetDraft()
   assert.deepEqual(workspace.entry.value.draft, JSON.parse(snapshot))
-  assert.equal(workspace.entry.value.draft.configuration.secret, '')
+  assert.equal(workspace.entry.value.draft.configuration.secret, 'saved-secret')
   assert.deepEqual(workspace.entry.value.issues, [])
   assert.deepEqual(workspace.entry.value.fieldFailures, {})
-  assert.equal(workspace.editing.value, false)
+  assert.equal(workspace.editing.value, true)
   assert.equal(workspace.hasUnsavedChanges.value, true, 'other channel drafts remain')
   assert.equal(io.calls.some(([method]) => method === 'updateConfig'), false)
 })
@@ -164,12 +270,14 @@ test('whole-form editing obeys permissions and pending locks and preserves faile
   const workspace = useChannelWorkspace({ api: io.api, permissions: perms, blocked })
   await workspace.activate('email:embedded')
   perms.update.value = false
-  workspace.startEditing()
-  assert.equal(workspace.editing.value, false)
+  const snapshot = workspace.entry.value.snapshot
+  assert.equal(workspace.canEdit.value, false)
+  workspace.changeField('host', 'forbidden.example.test')
+  assert.equal(JSON.stringify(workspace.entry.value.draft), snapshot)
   perms.update.value = true
   blocked.value = true
-  workspace.startEditing()
-  assert.equal(workspace.editing.value, false)
+  workspace.changeField('host', 'locked.example.test')
+  assert.equal(JSON.stringify(workspace.entry.value.draft), snapshot)
   blocked.value = false
   workspace.startEditing()
   workspace.changeField('host', '')
@@ -185,18 +293,20 @@ test('whole-form editing obeys permissions and pending locks and preserves faile
   let release
   io.api.updateConfig = payload => new Promise(resolve => { release = async () => { await update(payload); resolve() } })
   const pending = workspace.save()
-  workspace.cancelEditing()
+  workspace.resetDraft()
   assert.equal(workspace.editing.value, true)
   assert.equal(workspace.entry.value.draft.configuration.host, 'retry.example.test')
   assert.equal(await workspace.save(), false)
   await release()
   assert.equal(await pending, true)
-  assert.equal(workspace.editing.value, false)
+  assert.equal(workspace.editing.value, true)
   assert.equal(io.calls.filter(([method]) => method === 'updateConfig').length, 1)
 })
 
 test('legacy configuration IDs remain addressable without rewriting existing data', async () => {
-  const io = testApi([email('one'), email('two'), sms()])
+  const second = email('two')
+  second.configuration.password = 'second-password'
+  const io = testApi([email('one'), second, sms()])
   const navigations = []
   const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), navigate: value => navigations.push(value) })
   await workspace.activate('email:embedded')
@@ -204,14 +314,15 @@ test('legacy configuration IDs remain addressable without rewriting existing dat
   assert.equal(workspace.entry.value.draft.id, 'one')
   assert.equal(workspace.selectedConfigId.value, 'one')
   assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.example.org')
-  assert.equal(workspace.entry.value.draft.configuration.password, '')
+  assert.equal(workspace.entry.value.draft.configuration.password, 'saved-password')
   assert.equal(workspace.dirty.value, false)
   assert.deepEqual(navigations.at(-1), { channel: 'email:embedded', configId: 'one' })
   await workspace.selectConfig('two')
-  assert.equal(workspace.entry.value.draft.configuration.password, '')
+  assert.equal(workspace.entry.value.draft.configuration.password, 'second-password')
   workspace.changeField('name', 'edited two', true)
   workspace.changeField('password', 'new-secret')
   await workspace.selectConfig('one')
+  assert.equal(workspace.entry.value.draft.configuration.password, 'saved-password')
   workspace.changeField('name', 'edited one', true)
   await workspace.activate('sms:aliyunSms')
   assert.equal(workspace.entry.value.draft.id, 'sms-real')
@@ -320,7 +431,7 @@ test('failed saves preserve every input; a later success retains the known secre
   io.api.updateConfig = update
   assert.equal(await workspace.save(), true)
   assert.equal(workspace.dirty.value, false)
-  assert.equal(workspace.entry.value.draft.configuration.password, '')
+  assert.equal(workspace.entry.value.draft.configuration.password, 'typed-secret')
   assert.equal(io.records.get('smtp-real').configuration.password, 'typed-secret')
   assert.deepEqual(io.records.get('smtp-real').configuration.preservedExtension, { value: 1 })
   workspace.changeField('name', 'Rename only', true)
@@ -335,6 +446,7 @@ test('masked saved credentials block unsafe update and permission checks protect
   const perms = permissions()
   const workspace = useChannelWorkspace({ api: io.api, permissions: perms })
   await workspace.activate('email:embedded')
+  assert.equal(workspace.entry.value.draft.configuration.password, '')
   workspace.changeField('name', 'Renamed', true)
   assert.equal(await workspace.save(), false)
   assert.deepEqual(workspace.entry.value.issues, [{ path: 'password', key: 'secretRequired' }])
@@ -408,12 +520,14 @@ test('SMTP fields and confidential HTTP header rows follow actual schema and saf
   assert.deepEqual(validateChannelDraft(invalid).map(issue => issue.path), ['host', 'port', 'properties'])
   const record = { id: 'hook', name: 'Hook', type: 'webhook', provider: 'http', configuration: { url: 'https://example.org', headers: [{ key: 'Authorization', value: 'Bearer stored' }], extension: 'keep' } }
   const draft = createChannelConfigDraft(record)
-  assert.equal(draft.configuration.headers[0].value, '')
+  assert.equal(draft.configuration.headers[0].value, 'Bearer stored')
   assert.deepEqual(validateChannelDraft(draft, record), [])
+  draft.configuration.headers[0].value = ''
   assert.equal(channelConfigPayload(draft, record).configuration.headers[0].value, 'Bearer stored')
   draft.configuration.headers[0].value = '******'
   assert.equal(channelConfigPayload(draft, record).configuration.headers[0].value, 'Bearer stored')
   record.configuration.headers[0].value = '******'
+  assert.equal(createChannelConfigDraft(record).configuration.headers[0].value, '')
   assert.equal(validateChannelDraft(draft, record).some(issue => issue.path === 'headers' && issue.key === 'secretRequired'), true)
   draft.configuration.headers[0].value = 'Bearer replacement'
   assert.equal(channelConfigPayload(draft, record).configuration.headers[0].value, 'Bearer replacement')
@@ -433,7 +547,7 @@ const renderer = vue.createRenderer({
 const control = name => vue.defineComponent({ name, props: ['value', 'disabled', 'placeholder'], setup: (_, { slots }) => () => vue.h('control', slots.default?.()) })
 function mount(component, props = {}) {
   const app = renderer.createApp({ setup: () => () => vue.h(component, props) })
-  for (const name of ['a-form', 'a-form-item', 'a-input', 'a-input-password', 'a-input-number', 'a-typography-text', 'Editable', 'a-modal', 'a-alert', 'a-button', 'a-select', 'a-collapse', 'a-collapse-panel', 'a-textarea', 'AIcon']) app.component(name, control(name))
+  for (const name of ['a-form', 'a-form-item', 'a-input', 'a-input-password', 'a-input-number', 'a-typography-text', 'Editable', 'a-modal', 'a-alert', 'a-button', 'a-select', 'a-segmented', 'a-auto-complete', 'a-collapse', 'a-collapse-panel', 'a-textarea', 'AIcon']) app.component(name, control(name))
   app.mount({})
   return app
 }
@@ -444,21 +558,25 @@ function* walk(node) {
   if (Array.isArray(node.children)) for (const child of node.children) if (typeof child === 'object') yield* walk(child)
 }
 
-test('saved configuration renders masked details, with empty password input only while editing', async () => {
+test('saved credentials populate a password input for channel editors', async () => {
   const original = email()
   const draft = createChannelConfigDraft(original)
   const entry = { key: 'record', draft, baseline: original, isNew: false, snapshot: JSON.stringify(draft), issues: [] }
   const app = mount(ChannelConfiguration, { entry, disabled: true })
   const nodes = [...walk(app._instance.subTree)]
-  assert.equal(nodes.some(node => node.type?.name === 'a-input-password'), false)
+  const lockedPassword = nodes.find(node => node.type?.name === 'a-input-password')
+  assert.equal(lockedPassword.props.value, '')
+  assert.equal(lockedPassword.props.disabled, true)
+  assert.equal(lockedPassword.props['visibility-toggle'], false)
   assert.equal(nodes.some(node => node.type === 'button' && node.props?.['aria-label'] === 'messageNotification.channels.fields.password'), false)
-  assert.ok(nodes.some(node => node.children === '••••••••'))
+  assert.equal(nodes.some(node => node.children === 'saved-password'), false)
+  assert.equal(nodes.some(node => node.props?.class === 'inline-edit-field__hint'), false)
   app.unmount()
   entry.editing = true
   const editable = mount(ChannelConfiguration, { entry })
   await vue.nextTick()
   const password = [...walk(editable._instance.subTree)].find(node => node.type?.name === 'a-input-password')
-  assert.equal(password.props.value, '')
+  assert.equal(password.props.value, 'saved-password')
   assert.equal(password.props['aria-label'], 'messageNotification.channels.fields.password')
   editable.unmount()
 })
@@ -497,6 +615,7 @@ test('actual leave hook keeps navigation pending, supports stay/leave and cleans
 
 test('extracted page orchestration preserves route filters, send-only trial permission and failed save recovery', async () => {
   const io = testApi([email(), email('smtp-backup')])
+  io.api.queryProviders = async type => clone(type === 'weixin' ? [...channelProviders.weixin, { id: 'officialMessage', name: '微信服务号' }] : channelProviders[type] || [])
   const queryAllConfigs = io.api.queryAllConfigs
   io.api.queryAllConfigs = async () => { throw new Error('offline') }
   const originalWindow = globalThis.window
@@ -534,10 +653,16 @@ test('extracted page orchestration preserves route filters, send-only trial perm
     for (let index = 0; index < 24; index += 1) { await Promise.resolve(); await vue.nextTick() }
     assert.equal(page.entry.value.baseline.id, 'smtp-real')
     assert.equal(page.configurationVisible.value, true)
-    assert.equal(page.helpOpen.value, true, 'saved channels show guidance by default')
-    page.toggleHelp(false)
-    assert.equal(page.helpOpen.value, false)
-    assert.equal(page.configurationOptions.value.length, 2)
+    permissionRefs.get(notificationPermissions.channels.update).value = false
+    await vue.nextTick()
+    assert.equal(page.canEdit.value, false, 'open forms immediately follow update permission revocation')
+    const savedDraft = JSON.stringify(page.entry.value.draft)
+    page.workspace.changeField('host', 'unauthorized.example.test')
+    assert.equal(JSON.stringify(page.entry.value.draft), savedDraft)
+    permissionRefs.get(notificationPermissions.channels.update).value = true
+    await vue.nextTick()
+    assert.equal(page.canEdit.value, true)
+    assert.equal(page.configs.value.length, 2)
     assert.equal(page.multipleConfigurations.value, false)
     assert.equal(pageContext.route.query.configId, 'smtp-real')
     assert.equal(pageContext.route.query.q, 'kept-filter')
@@ -552,14 +677,13 @@ test('extracted page orchestration preserves route filters, send-only trial perm
     await vue.nextTick()
     page.showSend()
     assert.equal(io.calls.some(([method]) => method === 'queryTemplates'), false)
-    assert.equal(page.editing.value, false)
+    assert.equal(page.editing.value, true)
     page.fixTestConfiguration()
     assert.equal(page.trial.open.value, false)
-    assert.equal(page.editing.value, false, 'editing waits for the test dialog to close')
+    assert.equal(page.editing.value, true, 'form remains available after the test dialog closes')
     await page.afterTestClosed()
     assert.equal(page.editing.value, true)
-    assert.equal(page.helpOpen.value, true)
-    page.toggleHelp(false)
+    assert.equal(page.activeHelpSection.value, 'host')
     page.workspace.changeField('password', 'replacement-secret')
     page.workspace.changeField('host', 'smtp.updated.example.org')
     const update = io.api.updateConfig
@@ -570,22 +694,13 @@ test('extracted page orchestration preserves route filters, send-only trial perm
     assert.deepEqual(pageContext.messages, [['messageNotification.state.error', 'error']])
     io.api.updateConfig = update
     await page.save()
-    assert.equal(page.entry.value.draft.configuration.password, '')
+    assert.equal(page.entry.value.draft.configuration.password, 'replacement-secret')
     assert.equal(pageContext.messages.length, 2)
     permissionRefs.get(notificationPermissions.templates.query).value = true
     assert.equal(page.canTrial.value, true)
     assert.equal(page.goTemplates, undefined)
     assert.deepEqual(pageContext.jumps, [])
     assert.equal(io.calls.some(([method]) => method === 'send'), false)
-    const serverMessage = '当前通知配置已绑定模板，不可删除'
-    request.remove = async () => { throw { response: { status: 400, data: { status: 400, code: 'error.data.referenced', message: serverMessage } } } }
-    page.requestRemove()
-    assert.equal(page.deleteOpen.value, true)
-    await page.remove()
-    assert.equal(page.deleteOpen.value, false)
-    assert.equal(page.entry.value.baseline.id, 'smtp-real')
-    assert.deepEqual(pageContext.messages.at(-1), [serverMessage, 'error'])
-    assert.equal(pageContext.messages.length, 3)
     pageContext.route.query = { configId: 'not-visible' }
     for (let index = 0; index < 24; index++) { await Promise.resolve(); await vue.nextTick() }
     assert.equal(page.state.value, 'unavailable')
@@ -595,12 +710,32 @@ test('extracted page orchestration preserves route filters, send-only trial perm
     assert.equal(page.channelId.value, 'dingTalk:dingTalkMessage')
     assert.equal(pageContext.route.query.channel, 'dingTalk:dingTalkMessage')
     assert.equal(page.entry.value.isNew, true)
-    assert.equal(page.helpOpen.value, true, 'new channels show guidance by default')
+    const wechatNode = page.filteredChannelTree.value.find(node => node.type === 'weixin')
+    assert.equal(wechatNode.key, 'weixin:corpMessage')
+    assert.equal(wechatNode.title, 'messageNotification.channels.wechat')
+    assert.deepEqual(wechatNode.children, [])
+    assert.equal(page.channelOptions.value.some(item => item.value === 'weixin:officialMessage'), false)
+    page.selectChannel([], { node: wechatNode })
+    for (let index = 0; index < 24; index++) { await Promise.resolve(); await vue.nextTick() }
+    assert.equal(page.channelId.value, 'weixin:corpMessage')
+    for (const channel of ['weixin:officialMessage', ['weixin:officialMessage']]) {
+      pageContext.route.query = { channel, configId: 'official-real', q: 'kept-filter' }
+      for (let index = 0; index < 24; index++) { await Promise.resolve(); await vue.nextTick() }
+      assert.equal(pageContext.route.query.channel, 'weixin:corpMessage')
+      assert.equal(pageContext.route.query.configId, undefined)
+      assert.equal(pageContext.route.query.q, 'kept-filter')
+      assert.equal(page.entry.value.draft.provider, 'corpMessage')
+    }
+    assert.equal(io.calls.some(([method, id]) => method === 'getConfig' && id === 'official-real'), false)
     await page.workspace.activate('email:embedded', 'smtp-real')
-    assert.equal(page.helpOpen.value, false, 'manual collapse is remembered per channel')
     for (const [channelId, fields] of [['sms:aliyunSms', ['regionId', 'accessKeyId', 'secret', 'testTemplate']], ['webhook:http', ['url', 'headers']]]) {
       await page.workspace.activate(channelId)
       assert.equal(page.state.value, 'empty')
+      if (channelId === 'webhook:http') {
+        assert.equal(page.entry.value, undefined)
+        page.configurationList.add()
+        assert.equal(page.configurationModal.value.open, true)
+      }
       assert.equal(page.entry.value.isNew, true)
       assert.deepEqual(page.entry.value.definition.fields.map(field => field.key), fields)
       assert.equal(page.dirty.value, false)
@@ -631,7 +766,7 @@ test('pair editing emits replacements and rejects malformed saved rows without m
 
 
 test('all channel SFCs compile through Vue script/template without auto-named script extensions', () => {
-  for (const filename of ['index.vue', 'ChannelConfiguration.vue', 'ConfigurationPairs.vue', 'testing/ChannelTestModal.vue', 'testing/ChannelTestSettings.vue', 'configuration/ChannelHelp.vue']) {
+  for (const filename of ['index.vue', 'ChannelConfiguration.vue', 'ConfigurationPairs.vue', 'testing/ChannelTestModal.vue', 'testing/ChannelTestSettings.vue', 'configuration/ChannelHelp.vue', 'configuration/ChannelConfigurationList.vue', 'configuration/ChannelConfigurationModal.vue']) {
     const source = readFileSync(resolve(root, filename), 'utf8')
     const { descriptor, errors } = parse(source, { filename })
     assert.deepEqual(errors, [])
@@ -640,15 +775,17 @@ test('all channel SFCs compile through Vue script/template without auto-named sc
   }
 })
 
-test('backend catalog includes every provider, new types and removals without a static fallback', async () => {
+test('backend catalog hides official accounts and retains extension providers, new types and removals', async () => {
   const io = testApi([])
   const allowed = vue.ref(true)
   const returnedTypes = [...clone(channelTypes), extensionType]
   io.api.queryTypes = async () => returnedTypes
-  io.api.queryProviders = async type => clone(type === 'extension' ? extensionProviders : channelProviders[type])
+  io.api.queryProviders = async type => clone(type === 'extension' ? extensionProviders
+    : type === 'weixin' ? [...channelProviders.weixin, { id: 'officialMessage', name: '微信服务号' }] : channelProviders[type])
   const catalog = useChannelCatalog(allowed, io.api)
   await catalog.reload()
   assert.equal(catalog.channels.value.length, 9)
+  assert.deepEqual(catalog.channels.value.filter(item => item.type === 'weixin').map(item => item.id), ['weixin:corpMessage'])
   assert.equal(catalog.channels.value.find(item => item.id === 'extension:custom').providerName, '自定义服务')
   assert.equal(catalog.count(catalog.channels.value[0]), undefined)
   await catalog.loadConfigs()
@@ -723,12 +860,58 @@ test('metadata preserves unknown fields, false/zero defaults, constraints and se
   }
   const baseline = clone(draft)
   const editable = createChannelConfigDraft(baseline, definition)
-  assert.equal(editable.configuration.token, '')
+  assert.equal(editable.configuration.token, 'actual-token')
   editable.configuration.endpoint = 'https://changed.example.test'
   assert.equal(channelConfigPayload(editable, baseline, definition).configuration.token, 'actual-token')
+  const tokenType = definition.fields.find(field => field.key === 'token').property.valueType
+  tokenType.expands = { ...tokenType.expands, maxLength: 6 }
+  assert.deepEqual(validateChannelDraft(editable, baseline, definition), [])
+  editable.configuration.token = 'replacement-token'
+  assert.deepEqual(validateChannelDraft(editable, baseline, definition), [{ path: 'token', key: 'invalidValue' }])
   baseline.configuration.token = '******'
-  assert.equal(validateChannelDraft(editable, baseline, definition).some(issue => issue.path === 'token' && issue.key === 'secretRequired'), true)
-  assert.throws(() => channelConfigPayload(editable, baseline, definition))
+  const maskedDraft = createChannelConfigDraft(baseline, definition)
+  assert.equal(maskedDraft.configuration.token, '')
+  assert.equal(validateChannelDraft(maskedDraft, baseline, definition).some(issue => issue.path === 'token' && issue.key === 'secretRequired'), true)
+  assert.throws(() => channelConfigPayload(maskedDraft, baseline, definition))
+  const redactedRecord = { ...baseline, configuration: undefined }
+  assert.equal(createChannelConfigDraft(redactedRecord, definition).configuration.token, '')
+  const replacement = { ...draft, configuration: { ...draft.configuration, token: 'short' } }
+  assert.deepEqual(validateChannelDraft(replacement, redactedRecord, definition), [])
+})
+
+test('WeChat keeps the original two credentials with old or extended metadata and preserves saved values', () => {
+  const channel = notificationChannels.find(item => item.id === 'weixin:corpMessage')
+  const originalMetadata = clone(channelMetadata[channel.id])
+  originalMetadata.properties = originalMetadata.properties.filter(property => property.id !== 'agentId')
+  const extendedMetadata = clone(originalMetadata)
+  extendedMetadata.properties.push({ id: 'agentId', name: 'AgentId', description: 'Application ID', valueType: { type: 'string', expands: { required: true } } })
+  for (const metadata of [originalMetadata, extendedMetadata]) {
+    const definition = channelDefinition(channel, metadata)
+    assert.deepEqual(definition.fields.map(field => field.key), ['corpId', 'corpSecret'])
+    const help = channelHelp(channel, definition, key => locale[key] || key)
+    assert.deepEqual(help.sections.map(section => section.id), ['corpId', 'corpSecret', 'weixinAgentId'])
+    const fresh = { id: 'new-corp', name: 'WeChat', type: 'weixin', provider: 'corpMessage', configuration: { corpId: 'corp', corpSecret: 'new-secret' } }
+    assert.deepEqual(validateChannelDraft(fresh, undefined, definition), [])
+    assert.deepEqual(channelConfigPayload(fresh, undefined, definition).configuration, fresh.configuration)
+    for (const legacy of [{}, { agentId: 'saved-agent', extension: { preserved: true } }]) {
+      const baseline = { ...fresh, configuration: { ...fresh.configuration, ...legacy } }
+      const draft = createChannelConfigDraft(baseline, definition)
+      assert.equal(draft.configuration.corpSecret, 'new-secret')
+      draft.configuration.corpId = 'updated-corp'
+      assert.deepEqual(validateChannelDraft(draft, baseline, definition), [])
+      assert.deepEqual(channelConfigPayload(draft, baseline, definition).configuration, { ...baseline.configuration, corpId: 'updated-corp' })
+      draft.configuration.corpSecret = 'replacement-secret'
+      assert.equal(channelConfigPayload(draft, baseline, definition).configuration.corpSecret, 'replacement-secret')
+    }
+  }
+})
+
+test('WeCom AgentId reads previous configurations and respects an explicitly cleared draft', () => {
+  assert.equal(readWechatAgentId({ agentId: 1000002 }), '1000002')
+  assert.equal(readWechatAgentId({ agentId: 1000002, alarmTemplateDefaults: { agentId: ' 8000001 ' } }), '8000001')
+  assert.equal(readWechatAgentId({ agentId: 1000002, alarmTemplateDefaults: { agentId: '' } }), '')
+  assert.equal(validWechatAgentId('8000001'), true)
+  for (const invalid of ['', '0', '-1', '3.5', 'not-an-id']) assert.equal(validWechatAgentId(invalid), false)
 })
 
 test('backend additions remain visible alongside explicit channel test settings', () => {
@@ -739,7 +922,7 @@ test('backend additions remain visible alongside explicit channel test settings'
   assert.deepEqual(definition.fields.map(item => item.key), ['appKey', 'appSecret', 'newSetting', 'agentId'])
   assert.deepEqual(definition.secretFields, ['appSecret'])
   assert.equal(definition.fields.some(item => item.key === 'agentId'), true)
-  const fields = validateChannelDraft({ id: 'generated', name: 'Generated', type: known.type, provider: known.provider, configuration: { appKey: 'key', appSecret: 'secret' } }, undefined, definition)
+  const fields = validateChannelDraft({ id: 'generated', name: 'Generated', type: known.type, provider: known.provider, configuration: { appKey: 'key', appSecret: 'secret', agentId: '1000002' } }, undefined, definition)
   assert.deepEqual(fields, [{ path: 'newSetting', key: 'required' }])
   const unknownProvider = { ...customChannel, id: 'sms:custom', type: 'sms' }
   assert.equal(channelDefinition(unknownProvider, extensionMetadata).fields.every(field => field.group === 'configuration'), true)
@@ -749,7 +932,7 @@ test('backend additions remain visible alongside explicit channel test settings'
   assert.deepEqual(official.secretFields, ['secret'])
   const baseline = { id: 'official', name: 'Official', type: 'weixin', provider: 'officialMessage', configuration: { secret: 'saved-secret' } }
   const draft = createChannelConfigDraft(baseline, official)
-  assert.equal(draft.configuration.secret, '')
+  assert.equal(draft.configuration.secret, 'saved-secret')
   assert.equal(channelConfigPayload(draft, baseline, official).configuration.secret, 'saved-secret')
 })
 
@@ -780,7 +963,7 @@ test('dynamic workspace supports first save, stable identity, drafts and safe me
   io.api.createConfig = create
   assert.equal(await workspace.save(), true)
   assert.equal(io.records.get(identity).configuration.enabled, false)
-  assert.equal(workspace.entry.value.draft.configuration.token, '')
+  assert.equal(workspace.entry.value.draft.configuration.token, 'typed-secret')
   assert.equal(workspace.entry.value.isNew, false)
   workspace.createConfig()
   assert.equal(workspace.entry.value.draft.name, customChannel.name)
@@ -850,6 +1033,131 @@ test('SMTP presets and encryption retain custom properties and do not rewrite th
   assert.equal(entry.draft.configuration.host, 'smtp.office365.com')
 })
 
+test('SMTP brands combine personal, enterprise and regional delivery endpoints with localized labels', () => {
+  const expected = {
+    'smtp.qq.com': 'tencent', 'smtp.exmail.qq.com': 'tencent', 'gz-smtp.qcloudmail.com': 'tencent',
+    'smtp.aliyun.com': 'aliyun', 'smtp.xc.aliyun.com': 'aliyun', 'smtpdm-eu-central-1.aliyuncs.com': 'aliyun',
+    'smtp.163.com': 'netease', 'smtp.126.com': 'netease', 'smtp.yeah.net': 'netease', 'smtp.qiye.163.com': 'netease',
+    'smtp.office365.com': 'exchange', 'smtp.partner.outlook.cn': 'exchange', 'smtp-mail.outlook.com': 'exchange', 'smtp.azurecomm.net': 'exchange',
+    'smtp.gmail.com': 'other', 'smtp.mail.yahoo.com': 'other', 'smtp.mail.me.com': 'other', 'smtp.feishu.cn': 'other',
+  }
+  for (const [host, brand] of Object.entries(expected)) assert.equal(emailBrandForHost(host), brand, host)
+  assert.equal(emailBrandForHost(' SMTP.QQ.COM '), 'tencent')
+  assert.equal(emailBrandForHost('smtp.private.example.test'), 'other')
+  assert.equal(new Set(emailSmtpEndpoints.map(item => item.host)).size, emailSmtpEndpoints.length)
+  for (const lang of ['zh', 'en', 'ja']) {
+    const messages = JSON.parse(readFileSync(resolve(moduleRoot, `locales/lang/${lang}.json`), 'utf8'))
+    for (const endpoint of emailSmtpEndpoints) {
+      assert.ok(messages[endpoint.labelKey], `${lang}: ${endpoint.host}`)
+      assert.ok(!/^(pop|imap|mx)[.-]/.test(endpoint.host), endpoint.host)
+    }
+  }
+})
+
+test('opening and reselecting a known SMTP brand preserve exact saved values and cancellation restores them', async () => {
+  const record = email()
+  record.configuration.host = ' SMTP.QQ.COM '
+  record.configuration.port = 2525
+  const io = testApi([record])
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition: async channel => channelDefinition(channel, channelMetadata[channel.id]) })
+  await workspace.activate('email:embedded')
+  const model = useChannelConfiguration(configurationProps(workspace), workspace.changeField)
+  const initial = clone(workspace.entry.value.draft.configuration)
+  assert.equal(model.preset.value, 'tencent')
+  assert.equal(model.formGroups.value[0].fields[0].displayValue, 'messageNotification.channels.email.presets.tencent')
+  workspace.startEditing()
+  model.setPreset('tencent')
+  assert.deepEqual(workspace.entry.value.draft.configuration, initial)
+  model.setPreset('aliyun')
+  assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.qiye.aliyun.com')
+  model.changeValue('config:host', 'smtpdm-eu-central-1.aliyuncs.com')
+  assert.equal(workspace.entry.value.draft.configuration.host, 'smtpdm-eu-central-1.aliyuncs.com')
+  assert.equal(workspace.entry.value.draft.configuration.port, 465)
+  assert.equal(emailEncryption(workspace.entry.value.draft.configuration), 'ssl')
+  workspace.resetDraft()
+  assert.equal(model.preset.value, 'tencent')
+  assert.equal(workspace.dirty.value, false)
+  assert.equal(workspace.entry.value.draft.configuration.host, record.configuration.host)
+  assert.equal(workspace.entry.value.draft.configuration.port, 2525)
+  assert.equal(io.calls.some(([method]) => method === 'updateConfig'), false)
+})
+
+test('Other filters branded endpoints, keeps the current address and never applies defaults while typing', async () => {
+  const record = email()
+  record.configuration.host = 'smtp.office365.com'
+  record.configuration.port = 2525
+  const io = testApi([record])
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition: async channel => channelDefinition(channel, channelMetadata[channel.id]) })
+  await workspace.activate('email:embedded')
+  workspace.startEditing()
+  const model = useChannelConfiguration(configurationProps(workspace), workspace.changeField)
+  model.setPreset('other')
+  assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.office365.com')
+  assert.deepEqual(model.smtpOptions.value.map(item => item.value), ['smtp.gmail.com', 'smtp.mail.yahoo.com', 'smtp.mail.me.com', 'smtp.feishu.cn'])
+  const properties = clone(workspace.entry.value.draft.configuration.properties)
+  model.changeValue('config:host', 'smtp.qq.com')
+  assert.equal(model.preset.value, 'other')
+  assert.equal(workspace.entry.value.draft.configuration.port, 2525)
+  assert.deepEqual(workspace.entry.value.draft.configuration.properties, properties)
+  model.changeValue('config:host', 'smtp.private.example.test')
+  assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.private.example.test')
+  model.selectSmtpHost('smtp.mail.me.com')
+  assert.equal(workspace.entry.value.draft.configuration.port, 587)
+  assert.equal(emailEncryption(workspace.entry.value.draft.configuration), 'starttls')
+  assert.equal(workspace.entry.value.draft.configuration.properties.find(item => item.name === 'mail.smtp.auth').value, 'true')
+  model.selectSmtpHost('smtp.qq.com')
+  assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.mail.me.com')
+  assert.equal(io.calls.some(([method]) => method === 'updateConfig'), false)
+  workspace.resetDraft()
+  assert.equal(model.preset.value, 'exchange')
+})
+
+test('an initially unknown SMTP host remains in Other when a known brand address is typed', async () => {
+  const io = testApi()
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition: async channel => channelDefinition(channel, channelMetadata[channel.id]) })
+  await workspace.activate('email:embedded')
+  workspace.startEditing()
+  const model = useChannelConfiguration(configurationProps(workspace), workspace.changeField)
+  const port = workspace.entry.value.draft.configuration.port
+  model.changeValue('config:host', 'smtp.qq.com')
+  assert.equal(model.preset.value, 'other')
+  assert.equal(workspace.entry.value.draft.configuration.port, port)
+  assert.equal(await workspace.save(), true)
+  assert.equal(model.preset.value, 'tencent')
+  assert.equal(io.records.get('smtp-real').configuration.password, 'saved-password')
+  assert.equal(Object.hasOwn(io.records.get('smtp-real').configuration, 'brand'), false)
+})
+
+test('SMTP selections obey busy and disabled locks and move provider hints to the document', async () => {
+  const io = testApi()
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition: async channel => channelDefinition(channel, channelMetadata[channel.id]) })
+  await workspace.activate('email:embedded')
+  const props = vue.reactive({ ...configurationProps(workspace), busy: false })
+  const model = useChannelConfiguration(props, workspace.changeField)
+  const initial = clone(workspace.entry.value.draft.configuration)
+
+  for (const flag of ['busy', 'disabled']) {
+    props[flag] = true
+    model.setPreset('exchange')
+    model.changeValue('config:host', 'smtp.custom.test')
+    model.selectSmtpHost('smtp.gmail.com')
+    model.changeValue('email:encryption', 'ssl')
+    assert.deepEqual(workspace.entry.value.draft.configuration, initial)
+    props[flag] = false
+  }
+  model.setPreset('exchange')
+  model.changeValue('config:host', 'smtp.qq.com')
+  assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.office365.com')
+  model.changeValue('config:host', 'smtp-mail.outlook.com')
+  const hostField = model.formGroups.value.flatMap(group => group.fields).find(field => field.key === 'config:host')
+  assert.equal(hostField.hint, undefined)
+  const help = channelHelp(workspace.channel.value, workspace.entry.value.definition, key => key, {
+    configuration: workspace.entry.value.draft.configuration,
+  })
+  assert.ok(help.sections.find(section => section.id === 'host').blocks.some(block => block.text === 'messageNotification.channels.email.outlookAuthentication'))
+  assert.equal(io.calls.some(([method]) => method === 'updateConfig'), false)
+})
+
 test('first configuration renders business fields without identity inputs and preserves typed select values', () => {
   const definition = customDefinition()
   const draft = { id: 'generated', name: 'Generated', type: customChannel.type, provider: customChannel.provider, configuration: channelDefaults(definition) }
@@ -889,7 +1197,7 @@ test('inline saves merge only their fields and preserve unrelated drafts, extens
   assert.equal(workspace.entry.value.draft.configuration.sender, 'unsaved@example.test')
   assert.equal(workspace.dirty.value, true)
   assert.equal(JSON.parse(workspace.entry.value.snapshot).configuration.host, 'inline.example.test')
-  assert.equal(workspace.entry.value.draft.configuration.password, '')
+  assert.equal(workspace.entry.value.draft.configuration.password, 'saved-password')
 })
 
 test('inline validation and failed writes retain input; refresh retry after a successful write is read-only', async () => {
@@ -966,7 +1274,7 @@ test('whole-form email edits keep coupled draft values, custom ports and extra S
   assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.office365.com')
   assert.equal(workspace.entry.value.draft.configuration.port, 587)
   assert.equal(emailEncryption(workspace.entry.value.draft.configuration), 'starttls')
-  workspace.cancelEditing()
+  workspace.resetDraft()
   assert.equal(workspace.entry.value.draft.configuration.host, 'smtp.example.org')
   assert.equal(workspace.entry.value.draft.configuration.port, 2525)
   assert.equal(workspace.dirty.value, false)
@@ -998,14 +1306,14 @@ test('creation and deletion responses do not restore workspace data after permis
   }
 })
 
-test('inline password updates keep blank input and unknown metadata false/zero values retain their meaning', async () => {
+test('inline password updates show the saved replacement and unknown metadata false/zero values retain their meaning', async () => {
   const io = testApi()
   const workspace = useChannelWorkspace({ api: io.api, permissions: permissions() })
   await workspace.activate('email:embedded')
   workspace.changeField('password', 'replacement')
   assert.equal(await workspace.saveFields([{ key: 'password', value: 'replacement' }], 'password'), true)
   assert.equal(io.records.get('smtp-real').configuration.password, 'replacement')
-  assert.equal(workspace.entry.value.draft.configuration.password, '')
+  assert.equal(workspace.entry.value.draft.configuration.password, 'replacement')
   const custom = { id: 'custom', name: 'Custom', type: 'extension', provider: 'custom', configuration: { endpoint: 'https://receiver.example.test', token: 'saved-token', enabled: true, priority: 2, retries: 1 } }
   const customIO = testApi([custom])
   const extension = useChannelWorkspace({ api: customIO.api, permissions: permissions(), channels: vue.ref([customChannel]), loadDefinition: async () => customDefinition() })
@@ -1024,12 +1332,19 @@ test('inline password updates keep blank input and unknown metadata false/zero v
 })
 
 
-test('SMS hides test settings in every form mode and preserves them when saving credentials', async () => {
-  const record = sms()
-  record.configuration.testTemplate = { signName: 'Saved', code: 'SMS_SAVED', parameters: [{ name: 'code', value: '123456' }] }
+for (const [channelId, testTemplate] of [
+  ['sms:aliyunSms', { signName: 'Saved', code: 'SMS_SAVED', parameters: [{ name: 'code', value: '123456' }] }],
+  ['voice:aliyun', { templateType: 'tts', templateCode: 'TTS_SAVED', parameters: [{ name: 'name', value: '测试' }] }],
+]) test(`${channelId} hides test settings in every form mode and preserves them when saving credentials`, async () => {
+  const [type, provider] = channelId.split(':')
+  const record = { ...sms(), id: `${type}-real`, type, provider }
+  record.configuration.testTemplate = testTemplate
+  const loadDefinition = async channel => channelDefinition(channel, { ...channelMetadata[channel.id], properties: [
+    ...channelMetadata[channel.id].properties, { id: 'testTemplate', name: 'testTemplate', valueType: { type: 'object' } },
+  ] })
   const io = testApi([record])
-  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition: async channel => channelDefinition(channel, channelMetadata[channel.id]) })
-  await workspace.activate('sms:aliyunSms')
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition })
+  await workspace.activate(channelId)
   const editor = useChannelConfiguration(configurationProps(workspace), workspace.changeField)
   for (const edit of [false, true]) {
     if (edit) workspace.startEditing()
@@ -1041,8 +1356,8 @@ test('SMS hides test settings in every form mode and preserves them when saving 
   assert.deepEqual(io.records.get(record.id).configuration.testTemplate, record.configuration.testTemplate)
   assert.equal(io.records.get(record.id).configuration.secret, 'saved-secret')
   assert.equal(io.calls.filter(([method]) => method === 'updateConfig').length, 1)
-  const fresh = useChannelWorkspace({ api: testApi([]).api, permissions: permissions(), loadDefinition: async channel => channelDefinition(channel, channelMetadata[channel.id]) })
-  await fresh.activate('sms:aliyunSms')
+  const fresh = useChannelWorkspace({ api: testApi([]).api, permissions: permissions(), loadDefinition })
+  await fresh.activate(channelId)
   const newForm = useChannelConfiguration(configurationProps(fresh), fresh.changeField)
   assert.equal(newForm.formGroups.value.some(group => group.key === 'test'), false)
   assert.equal(newForm.formGroups.value.flatMap(group => group.fields).some(field => field.key === 'config:testTemplate'), false)
@@ -1078,7 +1393,7 @@ test('empty robots require Add, retain explicit drafts across channels and retur
   assert.equal(io.calls.filter(([method]) => method === 'createConfig').length, 1)
 })
 
-test('only robots allow a second configuration and keep automatic duplicate-name numbering', async () => {
+test('robots allow a second configuration and single-config providers retain their limit', async () => {
   const io = testApi([email(), robot()])
   const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), channelName: () => '群机器人' })
   await workspace.activate('email:embedded')
@@ -1101,6 +1416,30 @@ test('only robots allow a second configuration and keep automatic duplicate-name
   await workspace.selectConfig('robot-real')
   assert.equal(workspace.selectedConfigId.value, 'robot-real')
   assert.equal(io.calls.filter(([method]) => method === 'createConfig').length, 1)
+})
+
+test('Webhook waits for explicit creation and stores a second config under its own ID', async () => {
+  const io = testApi([])
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), channelName: () => 'Webhook' })
+  await workspace.activate('webhook:http')
+  assert.equal(workspace.multipleConfigurations.value, true)
+  assert.equal(workspace.entry.value, undefined)
+  workspace.createConfig()
+  assert.equal(workspace.entry.value.isNew, true)
+  workspace.changeField('url', 'https://fixture.example.test/alarms')
+  assert.equal(await workspace.save(), true)
+  const firstId = workspace.selectedConfigId.value
+  workspace.createConfig()
+  assert.equal(workspace.entry.value.draft.name, 'Webhook (2)')
+  workspace.changeField('url', 'https://fixture.example.test/scenes')
+  assert.equal(await workspace.save(), true)
+  const secondId = workspace.selectedConfigId.value
+  assert.notEqual(firstId, secondId)
+  await workspace.selectConfig(firstId)
+  assert.equal(workspace.entry.value.draft.configuration.url, 'https://fixture.example.test/alarms')
+  await workspace.selectConfig(secondId)
+  assert.equal(workspace.entry.value.draft.configuration.url, 'https://fixture.example.test/scenes')
+  assert.equal(io.calls.filter(([method]) => method === 'createConfig').length, 2)
 })
 
 const { builtinEmailTemplates, builtinEmailContext } = load(resolve(root, '../shared/builtinEmailTemplates.ts'))
@@ -1290,4 +1629,268 @@ test('new robots hide signing while email and SMS retain their credential editor
     await other.activate(`${record.type}:${record.provider}`)
     assert.equal(robotEditor(other).formGroups.value.flatMap(group => group.fields).some(field => field.key === `config:${key}`), true)
   }
+})
+
+
+function robotDialogFixture(records, navigate) {
+  const io = testApi(records)
+  const perms = permissions()
+  const pending = vue.ref(false)
+  const workspace = useChannelWorkspace({ api: io.api, permissions: perms, navigate })
+  const blocked = vue.computed(() => pending.value || workspace.busy.value)
+  const actions = []
+  pageContext = { messages: [] }
+  let dialog
+  const app = mount(vue.defineComponent({ setup() {
+    dialog = useChannelConfigurations({ workspace, permissions: perms, blocked, pending,
+      test: () => actions.push(['test', workspace.entry.value.baseline.id]),
+      fillTemplates: async id => { actions.push(['fill', id, workspace.entry.value.baseline.id]) },
+    })
+    return () => null
+  } }))
+  return { io, workspace, dialog, perms, pending, actions, dispose() { app.unmount(); pageContext = undefined } }
+}
+
+test('configuration rows show the full Webhook address and redact robot credentials', () => {
+  assert.equal(configurationAddress('https://user:password@oapi.dingtalk.com/robot/send?access_token=secret-1234&sign=signature#private', true),
+    'https://oapi.dingtalk.com/robot/send?access_token=…1234&sign=…')
+  assert.equal(configurationAddress('https://oapi.dingtalk.com/robot/send?access_token=1234', true), 'https://oapi.dingtalk.com/robot/send?access_token=…')
+  assert.equal(configurationAddress('https://oapi.dingtalk.com/robot/send?access_token=********1234', true), 'https://oapi.dingtalk.com/robot/send?access_token=…')
+  const webhook = 'https://user:password@fixture.example.test:8080/private-path?key=token%2Fvalue#fragment'
+  assert.equal(configurationAddress(` ${webhook} `, false), webhook)
+  assert.equal(configurationAddress('invalid secret URL', true), '••••••••')
+  assert.equal(configurationAddress('javascript:secret', false), '••••••••')
+  assert.equal(configurationAddress(undefined, true), '')
+})
+
+test('canceling a new robot dialog removes its draft and reopening creates a fresh identity', async () => {
+  const f = robotDialogFixture([])
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook')
+    f.dialog.add()
+    const id = f.workspace.entry.value.draft.id
+    assert.equal(f.dialog.modal.value.open, true)
+    f.dialog.change('name', 'Unsaved group')
+    f.dialog.change('url', 'https://oapi.dingtalk.com/robot/send?access_token=cancelled')
+    f.dialog.close()
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.workspace.entry.value, undefined)
+    assert.equal(f.workspace.hasUnsavedChanges.value, false)
+    f.dialog.add()
+    assert.notEqual(f.workspace.entry.value.draft.id, id)
+    assert.notEqual(f.dialog.modal.value.name, 'Unsaved group')
+    assert.equal(f.dialog.modal.value.url, '')
+    assert.equal(f.io.calls.some(([method]) => method === 'createConfig'), false)
+  } finally { f.dispose() }
+})
+
+test('robot editing loads the selected URL and preserves the hidden signing key', async () => {
+  const first = robot('first'), second = robot('second')
+  first.configuration.url = 'https://fixture.example.test/robot?access_token=first-token'
+  second.configuration.url = 'https://fixture.example.test/robot?access_token=second-token'
+  first.configuration.secret = 'SEC-first'
+  second.configuration.secret = 'SEC-second'
+  const f = robotDialogFixture([first, second])
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', 'first')
+    await f.dialog.act('second', 'test')
+    await f.dialog.act('first', 'fill')
+    assert.deepEqual(f.actions, [['test', 'second'], ['fill', 'first', 'first']])
+    await f.dialog.act('second', 'edit')
+    assert.equal(f.dialog.modal.value.url, second.configuration.url)
+    assert.equal(f.dialog.modal.value.canSave, false)
+    f.dialog.change('name', 'Second group')
+    const replacement = 'https://oapi.dingtalk.com/robot/send?access_token=replacement'
+    f.dialog.change('url', replacement)
+    await f.dialog.save()
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.io.records.get('second').name, 'Second group')
+    assert.equal(f.io.records.get('second').configuration.url, replacement)
+    assert.equal(f.io.records.get('second').configuration.secret, 'SEC-second')
+    assert.equal(f.io.records.get('first').configuration.secret, 'SEC-first')
+    assert.equal(f.io.calls.filter(([method]) => method === 'updateConfig').length, 1)
+    await f.dialog.act('first', 'edit')
+    assert.equal(f.dialog.modal.value.url, first.configuration.url)
+    f.dialog.change('name', 'Cancel this edit')
+    f.dialog.close()
+    assert.equal(f.workspace.dirty.value, false)
+    assert.equal(f.workspace.entry.value.draft.name, first.name)
+  } finally { f.dispose() }
+})
+
+test('robot dialog retains failed input and blocks masked-key updates with a visible error', async () => {
+  const original = robot('masked')
+  original.configuration.secret = '********'
+  const redacted = robot('masked-url')
+  redacted.configuration.url = 'https://oapi.dingtalk.com/robot/send?access_token=********'
+  const unsigned = robot('unsigned')
+  const f = robotDialogFixture([original, redacted, unsigned])
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook')
+    await f.dialog.act('masked', 'edit')
+    f.dialog.change('name', 'Masked name')
+    await f.dialog.save()
+    assert.equal(f.dialog.modal.value.open, true)
+    assert.equal(f.dialog.modal.value.error, 'messageNotification.channels.robot.protectedCredential')
+    assert.equal(f.io.calls.some(([method]) => method === 'updateConfig'), false)
+    f.dialog.close()
+    await f.dialog.act('masked-url', 'edit')
+    assert.equal(f.dialog.modal.value.url, '')
+    f.dialog.change('name', 'Masked URL')
+    await f.dialog.save()
+    assert.equal(f.dialog.modal.value.urlError, 'messageNotification.channels.validation.secretRequired')
+    assert.equal(f.io.calls.some(([method]) => method === 'updateConfig'), false)
+    f.dialog.close()
+    await f.dialog.act('unsigned', 'edit')
+    f.dialog.change('name', 'Retry name')
+    f.dialog.change('url', '')
+    const update = f.io.api.updateConfig
+    f.io.api.updateConfig = async () => { throw new Error('offline') }
+    await f.dialog.save()
+    assert.equal(f.dialog.modal.value.open, true)
+    assert.equal(f.dialog.modal.value.name, 'Retry name')
+    f.io.api.updateConfig = update
+    await f.dialog.save()
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.io.records.get('unsigned').configuration.url, unsigned.configuration.url)
+    assert.equal(f.io.records.get('unsigned').configuration.secret, undefined)
+  } finally { f.dispose() }
+})
+
+test('robot dialog permissions and pending selection prevent wrong-row actions and late reopening', async () => {
+  const f = robotDialogFixture([robot('first'), robot('second'), email()])
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', 'first')
+    f.perms.action.value = false
+    await f.dialog.act('second', 'test')
+    assert.deepEqual(f.actions, [])
+    f.perms.add.value = false
+    f.dialog.add()
+    assert.equal(f.dialog.modal.value.open, false)
+    let resolveDetail
+    const get = f.io.api.getConfig
+    f.io.api.getConfig = id => id === 'second' ? new Promise(resolve => { resolveDetail = resolve }) : get(id)
+    const selecting = f.dialog.act('second', 'edit')
+    assert.equal(f.pending.value, true)
+    await f.dialog.act('first', 'fill')
+    assert.deepEqual(f.actions, [])
+    await f.workspace.activate('email:embedded')
+    resolveDetail(robot('second'))
+    await selecting
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.pending.value, false)
+    assert.equal(f.workspace.entry.value.baseline.id, 'smtp-real')
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', 'first')
+    await f.dialog.act('first', 'edit')
+    f.dialog.change('name', 'Discard after permission loss')
+    f.perms.update.value = false
+    await vue.nextTick()
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.workspace.hasUnsavedChanges.value, false)
+  } finally { f.dispose() }
+})
+
+test('robot save refresh failure does not replay the confirmed write', async () => {
+  const f = robotDialogFixture([])
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook')
+    f.dialog.add()
+    f.dialog.change('name', 'Saved robot')
+    f.dialog.change('url', 'https://oapi.dingtalk.com/robot/send?access_token=saved-token')
+    const query = f.io.api.queryConfigs
+    f.io.api.queryConfigs = async () => { throw new Error('offline') }
+    await f.dialog.save()
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.workspace.state.value, 'error')
+    assert.equal(f.io.calls.filter(([method]) => method === 'createConfig').length, 1)
+    f.io.api.queryConfigs = query
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', undefined, true)
+    assert.equal(f.dialog.rows.value.length, 1)
+    assert.equal(f.dialog.rows.value[0].name, 'Saved robot')
+    assert.equal(f.io.calls.filter(([method]) => method === 'createConfig').length, 1)
+  } finally { f.dispose() }
+})
+
+
+test('robot actions wait for asynchronous navigation before opening the trial', async () => {
+  let pause = false
+  let navigated
+  const f = robotDialogFixture([robot('first'), robot('second')], () => pause ? new Promise(resolve => { navigated = resolve }) : undefined)
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', 'first')
+    pause = true
+    const action = f.dialog.act('second', 'test')
+    for (let index = 0; index < 4; index++) await Promise.resolve()
+    assert.equal(typeof navigated, 'function')
+    assert.deepEqual(f.actions, [], 'the route-change watcher must run before opening a new trial')
+    assert.equal(f.pending.value, true)
+    navigated()
+    await action
+    assert.deepEqual(f.actions, [['test', 'second']])
+  } finally { f.dispose() }
+})
+
+test('external robot deep links discard the replaced modal draft without changing another robot', async () => {
+  const f = robotDialogFixture([robot('first'), robot('second')])
+  try {
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', 'first')
+    await f.dialog.act('first', 'edit')
+    f.dialog.change('name', 'Discard replaced dialog')
+    await f.workspace.activate('dingTalk:dingTalkRobotWebHook', 'second')
+    await vue.nextTick()
+    assert.equal(f.dialog.modal.value.open, false)
+    assert.equal(f.workspace.hasUnsavedChanges.value, false)
+    assert.equal(f.workspace.entry.value.baseline.id, 'second')
+    await f.dialog.act('first', 'edit')
+    assert.equal(f.dialog.modal.value.name, '群机器人')
+  } finally { f.dispose() }
+})
+
+test('document anchors follow actual credential IDs, extensions and SMTP controls', () => {
+  const translate = key => locale[key] || key
+  const corp = notificationChannels.find(channel => channel.id === 'weixin:corpMessage')
+  const help = channelHelp(corp, channelDefinition(corp, channelMetadata[corp.id]), translate)
+  assert.deepEqual(help.sections.map(section => section.id), ['corpId', 'corpSecret', 'weixinAgentId'])
+  assert.equal(channelHelpSection(help, 'config:corpId'), 'corpId')
+  assert.equal(channelHelpSection(help, 'agentId'), 'weixinAgentId')
+  assert.equal(channelHelpSection(help, 'config:corpSecret'), 'corpSecret')
+  assert.equal(channelHelpSection(help, 'config:missing'), undefined)
+  assert.equal(channelHelpSection(help, ''), undefined)
+  assert.ok(help.sections.every(section => section.blocks.some(block => block.type === 'image')))
+  const emailChannel = notificationChannels.find(channel => channel.type === 'email')
+  const emailHelp = channelHelp(emailChannel, channelDefinition(emailChannel, channelMetadata[emailChannel.id]), translate)
+  assert.equal(channelHelpSection(emailHelp, 'email:preset'), 'emailPreset')
+  assert.equal(channelHelpSection(emailHelp, 'email:encryption'), 'encryption')
+  assert.equal(channelHelpSection(emailHelp, 'config:password'), 'password')
+  const custom = { id: 'extension:custom', type: 'extension', provider: 'custom', secretFields: [] }
+  const extensionHelp = channelHelp(custom, { metadata: { description: 'Provider overview' }, fields: [{ key: 'endpoint', property: { name: 'Endpoint', description: 'Provider instructions' } }] }, translate)
+  assert.equal(extensionHelp.overview, 'Provider overview')
+  assert.equal(channelHelpSection(extensionHelp, 'config:endpoint'), 'field-endpoint')
+  assert.equal(extensionHelp.sections[0].blocks[0].text, 'Provider instructions')
+  const official = channelHelp({ ...custom, id: 'weixin:officialMessage' }, undefined, translate)
+  assert.equal(channelHelpSection(official, 'config:secret'), 'officialSecret')
+  assert.equal(channelHelpSection(official, 'config:appId'), 'appId')
+  for (const lang of ['zh', 'en', 'ja']) {
+    const messages = JSON.parse(readFileSync(resolve(moduleRoot, `locales/lang/${lang}.json`), 'utf8'))
+    for (const channel of [...notificationChannels, { ...custom, id: 'weixin:officialMessage' }]) {
+      const model = channelHelp(channel, undefined, key => {
+        assert.equal(typeof messages[key], 'string', `${lang}: ${key}`)
+        return messages[key]
+      })
+      assert.ok(model.sections.length)
+    }
+  }
+})
+
+test('resetting a fresh form restores defaults without leaving form mode or making a request', async () => {
+  const io = testApi([])
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions() })
+  await workspace.activate('email:embedded')
+  const initial = workspace.entry.value.snapshot
+  workspace.changeField('host', 'draft.example.test')
+  workspace.resetDraft()
+  assert.equal(JSON.stringify(workspace.entry.value.draft), initial)
+  assert.equal(workspace.editing.value, true)
+  assert.equal(workspace.dirty.value, false)
+  assert.equal(io.calls.some(([method]) => ['createConfig', 'updateConfig'].includes(method)), false)
 })

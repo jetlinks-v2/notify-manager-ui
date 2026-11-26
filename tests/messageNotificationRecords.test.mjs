@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import test from 'node:test'
+import createDOMPurify from 'dompurify'
 import { transformSync } from 'esbuild'
+import { JSDOM } from 'jsdom'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
@@ -16,6 +18,9 @@ const cache = new Map()
 let unique = 0
 let io
 const t = (key, params) => params ? `${key}:${JSON.stringify(params)}` : key
+const { window: emailWindow } = new JSDOM()
+const emailPurifier = createDOMPurify(emailWindow)
+test.after(() => emailWindow.close())
 globalThis.window = { btoa, atob }
 class TestFocusableElement {
   isConnected = true
@@ -33,6 +38,11 @@ function load(filename) {
   const module = { exports: {} }
   const imports = name => {
     if (name === 'vue') return vue
+    if (name === '@jetlinks-web-core/components/DocumentHelp') return { __esModule: true, default: vue.defineComponent({
+      props: ['code', 'helpKey'], setup: props => () => vue.h('span', { 'data-help-code': props.code, 'data-help-key': props.helpKey }),
+    }) }
+    if (name === '@jetlinks-web-core/components/CorePagination') return { __esModule: true, default: control('CorePagination') }
+    if (name === 'dompurify') return emailPurifier
     if (name === 'vue-i18n') return { useI18n: () => ({ t }) }
     if (name === 'vue-router') return {
       useRoute: () => io.route,
@@ -84,6 +94,7 @@ const { createNotificationRecordsController, useNotificationRecords } = load(res
 const shared = load(resolve(root, 'views/system/MessageNotification/shared/index.ts'))
 const codec = load(resolve(coreRoot, 'components/ConditionFilter/utils.ts'))
 const fields = presentation.historyFilterFields(t)
+const emailTemplateError = '模板内容错误，sendTo, text 或者 subject 不能为空.'
 const fixture = (id, state = 'success') => ({
   id, notifierId: 'smtp-one', templateId: 'template-old', notifyType: 'email', provider: 'embedded', state,
   notifyTime: 1730000000000, receiver: ['user@example.org'], notifyMessage: `Saved ${id}`,
@@ -208,6 +219,44 @@ test('historical EnumDict text and saved content remain unchanged, including can
   assert.equal(presentation.historyTime(NaN), '—')
 })
 
+test('record table replaces blank and standalone dash values with contextual labels', () => {
+  const { historyTableCells } = presentation
+  const empty = {
+    notifyTime: 'comm.table.empty-2', channel: 'comm.table.empty', channelIcon: 'NotificationOutlined',
+    receiver: 'messageNotification.records.receiverUnspecified', reason: 'messageNotification.records.noException',
+    state: '', stateLabel: 'comm.table.empty-2', message: undefined,
+  }
+  assert.deepEqual(historyTableCells({ id: 'missing' }, t), empty)
+  assert.deepEqual(historyTableCells({
+    id: 'legacy', notifyTime: NaN, notifyType: { value: '-', text: '—' }, provider: '--',
+    receiver: [' ', ' – ', '--'], errorMessage: '—', errorType: ' -- ', state: '—', notifyMessage: '-',
+  }, t), empty)
+
+  const reported = {
+    id: 'reported', notifyTime: 0, notifyType: { value: 'weixin', text: 'WeCom-North' }, provider: '-',
+    receiver: ['--', ' ops-team@example.org ', ' '], state: { value: 'error', text: '-' },
+    errorMessage: '--', errorType: 'SMTP-TIMEOUT', notifyMessage: 'Reading -2',
+  }
+  assert.deepEqual(historyTableCells(reported, t), {
+    notifyTime: presentation.historyTime(0), channel: 'WeCom-North', channelIcon: 'WechatOutlined',
+    receiver: 'ops-team@example.org', reason: 'SMTP-TIMEOUT', state: 'error',
+    stateLabel: 'messageNotification.records.state.error', message: { text: 'Reading -2' },
+  })
+  assert.equal(historyTableCells({ ...reported, errorMessage: 'SMTP-TIMEOUT - relay' }, t).reason, 'SMTP-TIMEOUT - relay')
+})
+
+test('only the known email template failure is displayed with localized field names', () => {
+  const zh = JSON.parse(readFileSync(resolve(root, 'locales/lang/zh.json'), 'utf8'))
+  const translate = key => zh[key] ?? key
+  const row = { ...fixture('mail', 'error'), errorMessage: emailTemplateError }
+  const reason = record => presentation.historyTableCells(record, translate).reason
+  assert.equal(reason(row), '邮件模板不完整：收件人、邮件正文和邮件标题均不能为空。')
+  assert.equal(row.errorMessage, emailTemplateError)
+  assert.equal(reason({ ...row, notifyType: 'webhook' }), emailTemplateError)
+  const diagnostic = 'SMTP rejected subject or text for sendTo@example.org'
+  assert.equal(reason({ ...row, errorMessage: diagnostic }), diagnostic)
+})
+
 test('the selected detail is an isolated snapshot and permission revocation closes it', async () => {
   const record = fixture('one')
   const result = controller({ available: true, query: async () => ({ data: [record] }) })
@@ -242,6 +291,7 @@ const renderer = vue.createRenderer({
   parentNode: node => node?.parent, nextSibling: node => node?.parent?.children[node.parent.children.indexOf(node) + 1],
 })
 const walk = (node, predicate) => [node, ...(node.children || []).flatMap(child => walk(child, predicate))].filter(predicate)
+const emailBodies = rootNode => walk(rootNode, node => node.props?.class === 'record-detail__email').map(node => node.props.innerHTML)
 
 function mount(component, props = {}, adapter) {
   const rootNode = { type: 'root', children: [] }
@@ -249,7 +299,7 @@ function mount(component, props = {}, adapter) {
     if (adapter) vue.provide(queryModel.notificationHistoryAdapterKey, adapter)
     return () => vue.h(component, props)
   } })
-  for (const name of ['FullPage', 'ContentPanel', 'PageHeader', 'SwitchGroup', 'TableActions', 'TableActionsItem', 'CloudEmpty', 'AIcon', 'a-button', 'a-tooltip', 'a-tag', 'a-space', 'a-divider', 'a-descriptions', 'a-descriptions-item', 'a-pagination', 'KvGrid', 'CodeBlock', 'j-permission-button', 'j-badge-status']) app.component(name, control(name))
+  for (const name of ['FullPage', 'ContentPanel', 'PageHeader', 'SwitchGroup', 'TableActions', 'TableActionsItem', 'CloudEmpty', 'AIcon', 'a-button', 'a-tooltip', 'a-tag', 'a-space', 'a-divider', 'a-descriptions', 'a-descriptions-item', 'KvGrid', 'CodeBlock', 'j-permission-button', 'j-badge-status']) app.component(name, control(name))
   app.component('a-result', vue.defineComponent({ setup: (_, { attrs, slots }) => () => vue.h('a-result', attrs, [slots.default?.(), slots.extra?.()]) }))
   app.component('j-pro-table', vue.defineComponent({ props: ['dataSource'], setup: (props, { attrs, slots }) => () => vue.h('j-pro-table', { ...attrs, dataSource: props.dataSource }, [slots.headerLeftRender?.(), props.dataSource?.length ? props.dataSource.flatMap(row => [slots.notifyMessage?.(row), slots.action?.(row)]) : slots.emptyText?.()]) }))
   app.component('JlDrawerShell', vue.defineComponent({ setup: (_, { attrs, slots }) => () => vue.h('JlDrawerShell', attrs, [slots.default?.(), slots.foot?.()]) }))
@@ -261,13 +311,14 @@ test.beforeEach(() => {
   io = { route: vue.reactive({ query: {} }), routes: [], jumps: [], permission: vue.ref(true), calls: [], templateCalls: [], countCalls: [], countResponse: '', response: { success: true, result: { data: [], total: 0 } } }
 })
 
-test('the default page queries real history with filters and pagination while permission denial prevents HTTP', async () => {
+test('the default page selects all and queries real history without a status filter', async () => {
   io.response = { success: true, result: { data: [fixture('global')], total: 25 } }
   const Page = load(resolve(pageRoot, 'index.vue')).default
   const mounted = mount(Page)
   await flush()
   assert.equal(io.calls.length, 1)
-  assert.deepEqual(io.calls[0].data, { paging: true, pageIndex: 0, pageSize: 12, sorts: [{ name: 'notifyTime', order: 'desc' }], terms: [{ type: 'and', terms: [{ column: 'state', termType: 'eq', value: 'error' }] }] })
+  assert.deepEqual(io.calls[0].data, { paging: true, pageIndex: 0, pageSize: 12, sorts: [{ name: 'notifyTime', order: 'desc' }], terms: [] })
+  assert.equal(walk(mounted.rootNode, node => node.type === 'SwitchGroup')[0].props['model-value'], 'all')
   assert.equal(io.countCalls.length, 1)
   assert.deepEqual(io.countCalls[0].data.filter.terms, [])
   assert.equal(walk(mounted.rootNode, node => node.type === 'j-pro-table')[0].props.dataSource[0].id, 'global')
@@ -277,7 +328,7 @@ test('the default page queries real history with filters and pagination while pe
   await flush()
   assert.equal(io.calls.length, 2)
   assert.equal(io.calls[1].data.terms[0].terms[0].value, 'user@example.org')
-  const pagination = walk(mounted.rootNode, node => node.type === 'a-pagination')[0]
+  const pagination = walk(mounted.rootNode, node => node.type === 'CorePagination')[0]
   assert.equal(pagination.props.total, 25)
   pagination.props.onChange(2, 12)
   await flush()
@@ -312,12 +363,18 @@ test('route codec, status and pagination produce one request per committed chang
   assert.equal(requests.length, 4)
   assert.equal(requests.at(-1).pageIndex, 1)
   assert.equal(requests.at(-1).terms[0].terms.some(term => term.column === 'state' && term.value === 'cancel'), true)
+  const filteredQuery = requests.at(-1)
+  mounted.unmount()
+  const reloaded = mount(Harness, {}, adapter)
+  await flush()
+  assert.equal(page.selectedState.value, 'cancel')
+  assert.deepEqual(requests.at(-1), filteredQuery)
   page.changeState('cancel')
   await flush()
-  assert.equal(requests.length, 5)
+  assert.equal(requests.length, 6)
   assert.equal(io.route.query.page, undefined)
   assert.equal(page.selectedState.value, undefined)
-  mounted.unmount()
+  reloaded.unmount()
 })
 
 test('real page renders unavailable HTTP feedback with zero default counts and no statistics retry or enabled export', async () => {
@@ -328,7 +385,7 @@ test('real page renders unavailable HTTP feedback with zero default counts and n
   const feedback = walk(mounted.rootNode, node => node.type === 'a-result')[0]
   assert.equal(io.calls.length, 1)
   assert.equal(feedback.props.title, 'messageNotification.records.feedback.unavailable')
-  assert.equal(walk(mounted.rootNode, node => node.type === 'a-pagination').length, 0)
+  assert.equal(walk(mounted.rootNode, node => node.type === 'CorePagination').length, 0)
   const unavailableActions = walk(mounted.rootNode, node => node.type === 'a-button')
     .filter(button => walk(button, node => node.text?.includes('messageNotification.records.export') || node.text?.includes('messageNotification.records.retrySend')).length)
   assert.equal(unavailableActions.length, 1)
@@ -339,21 +396,51 @@ test('real page renders unavailable HTTP feedback with zero default counts and n
   mounted.unmount()
 })
 
-test('real detail renders the requested fields and only sent content, retaining exit focus restoration', async () => {
+test('real detail renders requested fields and failure reasons only for failed records, retaining exit focus restoration', async () => {
   const Detail = load(resolve(pageRoot, 'components/RecordDetail.vue')).default
   let closed = 0
-  const mounted = mount(Detail, { open: true, record: fixture('saved', { value: 'cancel', text: 'Cancelled on server' }), onClosed: () => closed++ })
+  const content = '<p style="font-size: 32px">Saved <strong>notice</strong></p>'
+  const props = vue.reactive({
+    open: true, onClosed: () => closed++,
+    record: {
+      ...fixture('saved', { value: 'cancel', text: 'Cancelled on server' }),
+      notifyType: { value: 'email', text: 'Mail' }, notifyMessage: content,
+    },
+  })
+  const mounted = mount(Detail, props)
   await flush()
-  const blocks = walk(mounted.rootNode, node => node.type === 'CodeBlock')
-  assert.deepEqual(blocks.map(block => block.props.content), ['Saved saved'])
+  assert.deepEqual(emailBodies(mounted.rootNode), ['<p>Saved <strong>notice</strong></p>'])
+  assert.equal(walk(mounted.rootNode, node => node.type === 'CodeBlock').length, 0)
   assert.ok(walk(mounted.rootNode, node => node.type === 'a-button').some(button => walk(button, node => node.text === 'Template display name').length))
   assert.deepEqual(walk(mounted.rootNode, node => node.type === 'dt').map(node => node.text), [
-    'messageNotification.records.field.notifyTime', 'messageNotification.records.detail.notificationType',
-    'messageNotification.records.detail.channel', 'messageNotification.records.field.receiver',
-    'messageNotification.records.detail.relatedObject', 'messageNotification.records.detail.messageTemplate',
-    'messageNotification.records.detail.retryCount',
+    'messageNotification.records.field.notifyTime',
+    'messageNotification.records.field.channel', 'messageNotification.records.field.receiver',
+    'messageNotification.records.detail.messageTemplate',
   ])
+  assert.deepEqual(walk(mounted.rootNode, node => node.type === 'h3').map(node => node.text), ['messageNotification.records.field.notifyMessage'])
+  for (const [record, reason] of [
+    [{ state: 'error', notifyType: { value: 'email', text: '邮件' }, errorMessage: emailTemplateError }, 'messageNotification.records.emailTemplateFieldsRequired'],
+    [{ state: 'error', errorMessage: 'Provider rejected\nCheck recipient', errorType: 'providerError' }, 'Provider rejected\nCheck recipient'],
+    [{ state: { value: 'error', text: '发送失败' }, errorType: 'timeout' }, 'timeout'],
+    [{ state: 'error' }, 'messageNotification.records.detail.unreported'],
+    [{ state: 'success', errorMessage: 'Previous failure' }, undefined],
+    [{ state: 'retrying', errorType: 'timeout' }, undefined],
+    [{ state: { value: 'cancel', text: '已取消' }, errorMessage: 'Previous failure' }, undefined],
+  ]) {
+    props.record = { ...fixture('saved'), ...record, notifyMessage: 'Saved saved\nsecond line' }
+    await flush()
+    assert.deepEqual(walk(mounted.rootNode, node => node.type === 'h3').map(node => node.text), [
+      'messageNotification.records.field.notifyMessage', ...(reason ? ['messageNotification.records.detail.failureReason'] : []),
+    ])
+    assert.deepEqual(emailBodies(mounted.rootNode), ['Saved saved<br>second line'])
+    assert.deepEqual(walk(mounted.rootNode, node => node.type === 'CodeBlock').map(node => node.props.content), reason ? [reason] : [])
+  }
+  props.record = { ...fixture('saved'), notifyType: 'weixin', provider: 'corpMessage', notifyMessage: content }
+  await flush()
+  assert.deepEqual(emailBodies(mounted.rootNode), [])
+  assert.deepEqual(walk(mounted.rootNode, node => node.type === 'CodeBlock').map(node => node.props.content), [content])
   const drawer = walk(mounted.rootNode, node => node.type === 'JlDrawerShell')[0]
+  assert.equal(drawer.props.title, 'messageNotification.records.detail.title')
   assert.equal(drawer.props.keyboard, true)
   assert.equal(drawer.props.autofocus, true)
   await drawer.props.onAfterOpenChange(false)
@@ -361,9 +448,15 @@ test('real detail renders the requested fields and only sent content, retaining 
   mounted.unmount()
 })
 
-test('injected rows exercise the actual page filters, clickable content and return keyboard focus after close', async () => {
+test('record list previews email formatting and opens the full content with focus restored on close', async () => {
   const requests = []
-  const adapter = { available: true, query: async query => { requests.push(query); return { data: [fixture('server-record', 'cancel')], total: 1 } } }
+  const emailMessage = '<p>Saved <strong>server-record</strong></p><p><a href="https://example.test/alarm">Open alarm</a><br><img src="/file/alarm.png" alt="Alarm image"></p>'
+  const wechatMessage = 'Saved <strong>as text</strong>'
+  const rows = [
+    { ...fixture('server-record', 'cancel'), notifyType: { value: 'email', text: 'Mail' }, notifyMessage: emailMessage },
+    { ...fixture('wechat', 'cancel'), notifyType: 'weixin', provider: 'corpMessage', notifyMessage: wechatMessage },
+  ]
+  const adapter = { available: true, query: async query => { requests.push(query); return { data: rows, total: rows.length } } }
   const Page = load(resolve(pageRoot, 'index.vue')).default
   const mounted = mount(Page, {}, adapter)
   await flush()
@@ -378,14 +471,20 @@ test('injected rows exercise the actual page filters, clickable content and retu
   assert.equal(requests.length, 3)
   assert.equal(io.route.query.state, 'cancel')
   const origin = new TestFocusableElement()
-  const viewButton = walk(mounted.rootNode, node => node.type === 'j-permission-button' && node.props.class === 'notification-records__content')[0]
-  assert.equal(viewButton.props.title, 'Saved server-record')
+  const [viewButton, wechatButton] = walk(mounted.rootNode, node => node.type === 'j-permission-button' && node.props.class === 'notification-records__content')
+  assert.equal(viewButton.props.title, 'Saved server-record Open alarm Alarm image')
+  const preview = walk(viewButton, node => node.props?.class === 'notification-records__content-text')[0]
+  assert.match(preview.props.innerHTML, /^Saved <strong>server-record<\/strong>\s+Open alarm\s+Alarm image$/)
+  assert.equal(wechatButton.props.title, wechatMessage)
+  const wechatPreview = walk(wechatButton, node => node.props?.class === 'notification-records__content-text')[0]
+  assert.equal(wechatPreview.props.innerHTML, undefined)
+  assert.equal(wechatPreview.text, wechatMessage)
   assert.equal(viewButton.props['has-permission'], shared.notificationPermissions.records.query)
   viewButton.props.onClick({ currentTarget: origin })
   await flush()
   const drawer = walk(mounted.rootNode, node => node.type === 'JlDrawerShell')[0]
   assert.equal(drawer.props.open, true)
-  assert.ok(walk(mounted.rootNode, node => node.type === 'CodeBlock').some(node => node.props.content === 'Saved server-record'))
+  assert.deepEqual(emailBodies(mounted.rootNode), [emailMessage])
   drawer.props['onUpdate:open'](false)
   await flush()
   await drawer.props.onAfterOpenChange(false)
@@ -393,7 +492,7 @@ test('injected rows exercise the actual page filters, clickable content and retu
   mounted.unmount()
 })
 
-test('default failure and explicit all round-trip while counts retain search scope and ignore status/paging', async () => {
+test('default and explicit all preserve linked filters while counts ignore status/paging', async () => {
   const requests = [], counts = []
   const adapter = { available: true,
     query: async query => { requests.push(query); return { data: [], total: 0 } },
@@ -404,8 +503,9 @@ test('default failure and explicit all round-trip while counts retain search sco
   const Harness = vue.defineComponent({ setup() { page = useNotificationRecords(vue.ref(fields)); return () => null } })
   let mounted = mount(Harness, {}, adapter)
   await flush()
-  assert.equal(page.selectedState.value, 'error')
+  assert.equal(page.selectedState.value, undefined)
   assert.deepEqual(counts[0].terms.map(term => term.column), ['notifyType', 'provider', 'notifierId', 'templateId'])
+  assert.deepEqual(requests[0].terms, counts[0].terms)
   page.changeState('success')
   await flush()
   page.changePage(2, 12)
@@ -496,12 +596,10 @@ test('details preserve reported values, fill missing fields and navigate by actu
   const mounted = mount(Harness)
   await flush()
   const values = () => Object.fromEntries(detail.summary.value.map(item => [item.key, item.value]))
-  assert.equal(values().notificationType, 'alarm')
-  assert.equal(values().relatedObject, 'alarm-1')
+  assert.equal(Object.hasOwn(values(), 'relatedObject'), false)
   assert.equal(values().receiver, 'user@example.org')
   assert.equal(values().messageTemplate, 'Template display name')
   assert.deepEqual(io.templateCalls, ['template/#'])
-  assert.equal(values().retryCount, 'messageNotification.records.detail.unreported')
   detail.navigate('channels')
   detail.navigate('templates')
   assert.deepEqual(io.jumps, [
@@ -515,12 +613,9 @@ test('details preserve reported values, fill missing fields and navigate by actu
   record.value = { id: 'missing', receiver: [' ', ''], notifyTime: NaN }
   assert.deepEqual(values(), {
     notifyTime: 'messageNotification.records.detail.unreported',
-    notificationType: 'messageNotification.records.detail.unreported',
     channel: 'messageNotification.records.detail.unconfigured',
     receiver: 'messageNotification.records.detail.unreported',
-    relatedObject: 'messageNotification.records.detail.unreported',
     messageTemplate: 'messageNotification.records.detail.unconfigured',
-    retryCount: 'messageNotification.records.detail.unreported',
   })
   assert.ok(detail.summary.value.every(item => item.missing))
   assert.equal(detail.sentContent.value, 'messageNotification.records.detail.unreported')

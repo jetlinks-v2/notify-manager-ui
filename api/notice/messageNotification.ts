@@ -17,10 +17,14 @@ import type {
 import { classifyNotificationFailure, normalizeNotificationPage, NotificationRequestError } from './messageNotificationState'
 import { readHistoryCounts } from './notificationHistoryCounts'
 import { httpWebhookConfigMetadata, normalizeNotificationConfigMetadata } from './notificationConfigMetadata'
-import type { NoticeChannelConfig, NoticeChannelTemplateItem, NoticeProviderTemplateInfo } from '../notice-center'
+import {
+  queryAliyunSmsSigns_api, queryAliyunSmsTemplates_api, type NoticeChannelConfig, type NoticeChannelTemplateItem,
+  type NoticeProviderTemplateInfo, type NoticeSmsSignOption, type NoticeSmsTemplateOption,
+} from '../notice-center'
 
 export interface CurrentNotificationBinding { type: string; provider: string; providerName?: string; thirdPartyUserId: string }
 interface BusinessVariableMetadata extends NotificationVariable { valueType?: { type?: string; format?: string } }
+export const insideMailChannelProvider = 'inside-mail'
 
 /** Preserve platform request behavior, but require success before a page updates its saved baseline. */
 export async function checked<T>(operation: Promise<AxiosResponseRewrite<T>>): Promise<T> {
@@ -42,6 +46,12 @@ function idSegment(id: string): string {
 
 function nonemptyString(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim()
+}
+
+export function isEnabledInsideMailChannel(channel: NoticeChannelConfig, providerId: string): boolean {
+  const state = typeof channel.state === 'string' ? channel.state : channel.state?.value
+  return channel.channelProvider === insideMailChannelProvider && channel.providerId === providerId
+    && nonemptyString(channel.id) && state === 'enabled'
 }
 
 function enumIdentity(value: unknown): boolean {
@@ -78,15 +88,26 @@ function businessTemplate(value: unknown): NoticeChannelTemplateItem | undefined
 
 /** Typed notification facade using the platform request context and checked responses. */
 export const messageNotificationApi = {
-  setBusinessEnabled(providerId: string, enabled: boolean): Promise<unknown> {
-    return checked(request.post(`/notify/channel/${idSegment(providerId)}/${enabled ? 'enable' : 'disable'}`))
-  },
   /** Existing business directory supplies grouping and exact template bindings, never name matching. */
   async queryTemplateDirectory(): Promise<NoticeChannelConfig[]> {
     const result = await checked<NoticeChannelConfig[]>(request.get('/notify/channel/all-for-save'))
     if (!Array.isArray(result) || result.some(item => !item || typeof item !== 'object'
       || (item.channels !== undefined && !Array.isArray(item.channels)))) throw new NotificationRequestError('error')
     return result
+  },
+  /** The provider directory respects deployments that have disabled the built-in channel. */
+  async queryInsideMailChannel(): Promise<NoticeChannelConfig | undefined> {
+    const providers = directory(await checked<unknown>(request.get('/notify/channel/providers', { hiddenError: true })))
+    const insideMail = providers.find(provider => provider.id === insideMailChannelProvider)
+    if (!insideMail) return
+    if (!nonemptyString(insideMail.name)) throw new NotificationRequestError('error', insideMail)
+    return { channelProvider: insideMail.id, name: insideMail.name, state: 'enabled' }
+  },
+  saveBusinessChannel(providerId: string, channel: NoticeChannelConfig): Promise<unknown> {
+    return checked(request.patch(`/notify/channel/${idSegment(providerId)}`, [channel], { hiddenError: true }))
+  },
+  deleteBusinessChannel(id: string): Promise<unknown> {
+    return checked(request.remove(`/notify/channel/${idSegment(id)}`, undefined, { hiddenError: true }))
   },
   async queryTypes(): Promise<NotificationProvider[]> {
     return directory(await checked<unknown>(request.get('/notifier/config/types')))
@@ -106,24 +127,32 @@ export const messageNotificationApi = {
     if (typeof result !== 'object' || Array.isArray(result)) throw new NotificationRequestError('error', result)
     return normalizeNotificationConfigMetadata({ ...result, properties: 'properties' in result ? result.properties : [] })
   },
-  /** Business channels use persisted provider IDs; HTTP failures never mean an unconfigured channel. */
-  async getBusinessTemplate(providerId: string, channelProvider: string): Promise<NoticeChannelTemplateItem | undefined> {
-    return businessTemplate(await checked<unknown>(request.get(`/notify/channel/${idSegment(providerId)}/${idSegment(channelProvider)}/_query-with-template`)))
+  /** 实例按实际业务记录和 channelKey 查询，未传 key 时只读取旧版默认通道。 */
+  async getBusinessTemplate(providerId: string, channelProvider: string, channelKey?: string): Promise<NoticeChannelTemplateItem | undefined> {
+    const query = channelKey ? `?channelKey=${encodeURIComponent(channelKey)}` : ''
+    return businessTemplate(await checked<unknown>(request.get(`/notify/channel/${idSegment(providerId)}/${idSegment(channelProvider)}/_query-with-template${query}`)))
   },
   async saveBusinessTemplate(providerId: string, channelProvider: string, payload: NoticeChannelTemplateItem): Promise<NoticeChannelTemplateItem> {
     const result = businessTemplate(await checked<unknown>(request.put(`/notify/channel/${idSegment(providerId)}/${idSegment(channelProvider)}/_save-with-template`, payload)))
     if (!result?.template) throw new NotificationRequestError('error', result)
     return result
   },
-  /** First save creates one disabled topic and its current channel in the backend transaction. */
+  /** First save creates the topic and its channels in one transaction. The built-in channel has no template. */
   async saveBusinessTemplates(topicProvider: string, payload: NoticeProviderTemplateInfo): Promise<NoticeProviderTemplateInfo> {
     const result = await checked<NoticeProviderTemplateInfo>(request.put(`/notify/channel/${idSegment(topicProvider)}/_save-with-templates`, payload))
     if (!result?.provider || !nonemptyString(result.provider.id) || !Array.isArray(result.channels)) throw new NotificationRequestError('error', result)
     result.channels = result.channels.map(item => {
       const normalized = businessTemplate(item)
-      if (!normalized?.template) throw new NotificationRequestError('error', item)
+      if (!normalized || (!normalized.template && normalized.channel.channelProvider !== insideMailChannelProvider)) {
+        throw new NotificationRequestError('error', item)
+      }
       return normalized
     })
+    const providerId = result.provider.id
+    if (payload.channels.some(({ channel }) => channel.channelProvider === insideMailChannelProvider)
+      && !result.channels.some(({ channel }) => isEnabledInsideMailChannel(channel, providerId))) {
+      throw new NotificationRequestError('error', result)
+    }
     return result
   },
   async queryBusinessVariables(providerId: string): Promise<NotificationVariable[]> {
@@ -168,6 +197,24 @@ export const messageNotificationApi = {
   getConfig(id: string): Promise<NotifierConfig> {
     return checked<NotifierConfig>(request.get(`/notifier/config/${idSegment(id)}`))
   },
+  /** 只有当前配置下审核通过且有原文的短信模板可用于生成。 */
+  async getSmsTemplates(configId: string): Promise<NoticeSmsTemplateOption[]> {
+    const templates = await checked(queryAliyunSmsTemplates_api(configId))
+    return normalizeNotificationPage(templates).data.filter(item => item?.auditStatus === 'AUDIT_STATE_PASS'
+      && nonemptyString(item.templateCode) && nonemptyString(item.templateContent))
+  },
+  async getSmsSigns(configId: string): Promise<NoticeSmsSignOption[]> {
+    const signs = await checked(queryAliyunSmsSigns_api(configId))
+    return normalizeNotificationPage(signs).data.filter(item => item?.auditStatus === 'AUDIT_STATE_PASS' && nonemptyString(item.signName))
+  },
+  /** 补齐前按配置重新校对选值，避免用已撤销的签名或过期的模板正文创建业务模板。 */
+  async getSmsTemplateContent(configId: string, code: string, signName: string): Promise<string | undefined> {
+    const [templates, signs] = await Promise.all([
+      messageNotificationApi.getSmsTemplates(configId),
+      messageNotificationApi.getSmsSigns(configId),
+    ])
+    if (signs.some(sign => sign.signName === signName)) return templates.find(template => template.templateCode === code)?.templateContent
+  },
   createConfig(payload: NotifierConfigPayload): Promise<unknown> {
     return checked<unknown>(request.post('/notifier/config', payload, { hiddenError: true }))
   },
@@ -194,7 +241,7 @@ export const messageNotificationApi = {
     return checked<unknown>(request.patch('/notifier/template', payload))
   },
   deleteTemplate(id: string): Promise<unknown> {
-    return checked<unknown>(request.remove(`/notifier/template/${idSegment(id)}`))
+    return checked<unknown>(request.remove(`/notifier/template/${idSegment(id)}`, undefined, { hiddenError: true }))
   },
   send(configId: string, templateId: string, variables: NotificationObject): Promise<unknown> {
     return checked<unknown>(request.post(`/notifier/${idSegment(configId)}/${idSegment(templateId)}/_send`, variables))

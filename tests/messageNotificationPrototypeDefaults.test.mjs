@@ -35,6 +35,87 @@ const create = (provider, id = 'email:embedded', variables = [], translate) => d
 const usedVariables = record => [...JSON.stringify(record.template).matchAll(/\$\{([^}]+)\}/g)].map(match => match[1])
 const supportedBusinesses = ['alarm-device', 'alarm-device-relieve', 'aiComplianceAlarm', 'aiSecurityAlarm', 'scene', 'SystemBulletin']
 
+test('设备告警及解除的完整默认变量目录都有名称，不回退为字段路径', () => {
+  for (const provider of ['alarm-device', 'alarm-device-relieve']) {
+    const available = defaults.prototypeAvailableVariables(business(provider), [])
+    for (const variable of available) {
+      assert.ok(variable.name?.trim(), variable.id)
+      assert.notEqual(variable.name, variable.id, variable.id)
+      assert.notEqual(variable.name, variable.i18nName, variable.id)
+    }
+    for (const id of ['targetType', 'sourceType', 'sourceName', 'productId', 'property', 'propertyName', 'event', 'eventText']) {
+      assert.ok(available.some(variable => variable.id === `detail.${id}`), id)
+    }
+  }
+})
+
+test('旧模板详情字段名称按当前业务翻译，缺失翻译时保留目录名称和自定义名称', () => {
+  const { resolveTemplateVariables } = load(resolve(templates, 'variables/catalog.ts'))
+  const available = defaults.prototypeAvailableVariables(business('alarm-device'), [])
+  const declared = [
+    { id: 'propertyName', name: 'propertyName', type: 'string', expands: { retained: true } },
+    { id: 'detail.productId', name: 'detail.productId' },
+    { id: 'detail.sourceType', name: '用户告警源类型' },
+    { id: 'custom', name: '用户自定义字段', type: 'date', format: 'yyyy' },
+  ]
+  const before = structuredClone(declared)
+  for (const locale of ['zh', 'en', 'ja']) {
+    const messages = JSON.parse(readFileSync(resolve(root, `locales/lang/${locale}.json`), 'utf8'))
+    const variables = resolveTemplateVariables(available, declared, 'alarm-device', key => messages[key] || key)
+    assert.equal(variables.find(variable => variable.id === 'propertyName').name, messages['NoticeCenter.template.variable.recommend.propertyName'])
+    assert.equal(variables.find(variable => variable.id === 'custom').name, '用户自定义字段')
+    assert.equal(variables.find(variable => variable.id === 'detail.sourceType').name, '用户告警源类型')
+  }
+  const fallback = resolveTemplateVariables(available, declared, 'alarm-device', key => key)
+  assert.equal(fallback.find(variable => variable.id === 'detail.productId').name, '产品 ID')
+  assert.equal(fallback.find(variable => variable.id === 'propertyName').name, '属性名称')
+  assert.deepEqual(declared, before)
+  assert.deepEqual(fallback.find(variable => variable.id === 'custom'), declared[3])
+})
+
+test('后端详情字段归一到 detail，仅解除主题推荐解除时间且保持日期格式', () => {
+  const properties = [
+    { id: 'targetName', name: '设备名称', type: 'string' },
+    { id: 'alarmTime', name: '告警时间', type: 'long' },
+    { id: 'relieveTime', name: '解除时间', type: 'date', format: 'timestamp' },
+  ]
+  const before = structuredClone(properties)
+  for (const provider of ['alarm-device', 'alarm-device-relieve']) {
+    const variables = defaults.prototypeAvailableVariables(business(provider), properties)
+    assert.ok(!variables.some(value => ['targetName', 'alarmTime', 'relieveTime'].includes(value.id)))
+    assert.equal(variables.filter(value => value.id === 'detail.targetName').length, 1)
+    assert.equal(variables.find(value => value.id === 'detail.alarmTime').type, 'date')
+    assert.equal(variables.some(value => value.id === 'detail.relieveTime'), provider === 'alarm-device-relieve')
+  }
+  const relieved = create('alarm-device-relieve', 'email:embedded', properties)
+  assert.equal(relieved.variableDefinitions.find(item => item.id === 'detail.relieveTime').format, 'yyyy-MM-dd HH:mm:ss')
+  assert.deepEqual(properties, before)
+})
+
+test('系统事件、透传异常及扩展业务的时间变量共用日期时间输出默认值', () => {
+  const properties = [
+    { id: 'timestamp', type: 'long' },
+    { id: 'executedAt', type: 'date', format: 'timestamp', expands: { format: 'yyyy-MM-dd', keep: true } },
+    { id: 'elapsed', type: 'long' },
+  ]
+  const before = structuredClone(properties)
+  for (const provider of ['system-event', 'device-transparent-codec', 'extension']) {
+    const variables = new Map(defaults.prototypeAvailableVariables(business(provider), properties).map(item => [item.id, item]))
+    assert.equal(variables.get('notifyTime').expands.format, 'yyyy-MM-dd HH:mm:ss')
+    assert.equal(variables.get('detail.timestamp').type, provider === 'extension' ? 'long' : 'date')
+    assert.equal(variables.get('detail.executedAt').format, undefined)
+    assert.deepEqual(variables.get('detail.executedAt').expands, { format: 'yyyy-MM-dd HH:mm:ss', keep: true, recommended: true })
+    assert.equal(variables.get('detail.elapsed').type, 'long')
+  }
+  assert.deepEqual(properties, before)
+})
+
+test('场景样例包含场景 ID 和真实触发方式分类', () => {
+  const examples = defaults.prototypePreviewExamples(business('scene'))
+  assert.equal(examples['detail.sceneId'], 'scene-001')
+  assert.equal(examples['detail.triggerType'], '设备触发')
+})
+
 test('未持久化的已知业务按精确渠道生成独立原型默认，不依赖主题变量接口', () => {
   for (const provider of supportedBusinesses) {
     for (const target of notificationChannels) {
@@ -82,13 +163,55 @@ test('保留原型标题和邮件段落，删除无依据的接收人、空间�
 })
 
 test('AI 原型只使用确证字段，不把识别集合、文件集合或不稳定安全告警上下文猜成单值', () => {
-  const incoming = ['mediaChannelName', 'spaceName', 'confidence', 'image', 'video', 'item'].map(id => ({ id: `detail.${id}`, name: id }))
+  const incoming = ['sourceName', 'mediaChannelName', 'spaceName', 'confidence', 'image', 'video', 'item'].map(id => ({ id: `detail.${id}`, name: id }))
   const safety = create('aiSecurityAlarm', 'email:embedded', incoming)
   const compliance = create('aiComplianceAlarm', 'email:embedded', incoming)
   assert.doesNotMatch(JSON.stringify(safety), /detail\.(?:mediaChannelName|spaceName|confidence|image|video|item)/)
-  assert.match(compliance.template.text, /通道：\$\{detail.mediaChannelName\}/)
+  assert.match(compliance.template.text, /来源：\$\{detail\.sourceName\}/)
+  assert.doesNotMatch(JSON.stringify(compliance.template), /detail\.mediaChannelName/)
+  assert.equal(JSON.parse(create('aiComplianceAlarm', 'webhook:http', incoming).template.body).channel, '${detail.sourceName}')
   assert.match(safety.template.text, /请立即处理/)
   assert.match(compliance.template.text, /请及时核实/)
+})
+
+test('两类 AI 告警都展示后端声明的变量名称及示例，并沿用自定义声明', () => {
+  const { resolveTemplateVariables } = load(resolve(templates, 'variables/catalog.ts'))
+  const messages = JSON.parse(readFileSync(resolve(root, 'locales/lang/zh.json'), 'utf8'))
+  const names = {
+    message: '通知正文', notifyTime: '通知时间',
+    'detail.targetType': '告警类型', 'detail.alarmConfigName': '告警名称', 'detail.targetName': '告警目标名称',
+    'detail.level': '告警级别', 'detail.alarmTime': '告警时间',
+    'detail.sourceType': '告警源类型', 'detail.sourceName': '告警源名称', 'detail.targetId': '告警目标 ID',
+    'detail.sourceId': '告警源 ID', 'detail.spaceId': '空间 ID', 'detail.spaceName': '空间名称', 'detail.mediaChannelId': '视频通道 ID',
+  }
+  const metadata = Object.keys(names).filter(id => id.startsWith('detail.')).map(id => ({ id: id.slice(7), name: id.slice(7) }))
+  const declared = [{ id: 'detail.sourceId', name: '自定义来源 ID', type: 'string', format: '%s' }]
+
+  for (const [code, sourceName] of [['aiComplianceAlarm', '收银台 · 通道 03'], ['aiSecurityAlarm', '仓库入口 · 通道 01']]) {
+    const options = defaults.prototypeAvailableVariables(business(code), metadata, key => messages[key] || key)
+    assert.deepEqual(Object.fromEntries(options.map(item => [item.id, item.name])), names)
+    const available = defaults.prototypeAvailableVariables(business(code), [])
+    assert.deepEqual(available.map(item => item.id), Object.keys(names))
+    assert.equal(available.find(item => item.id === 'detail.targetId').name, names['detail.targetId'])
+
+    const examples = defaults.prototypePreviewExamples(business(code))
+    assert.deepEqual(Object.keys(examples), Object.keys(names))
+    assert.ok(Object.values(examples).every(value => value.trim()))
+    assert.equal(examples['detail.targetType'], 'AI场景告警')
+    assert.equal(examples['detail.sourceType'], '视频通道')
+    assert.equal(examples['detail.sourceName'], sourceName)
+    assert.equal(examples['detail.alarmTime'], '2026-01-01 12:00:00')
+
+    const display = resolveTemplateVariables(options, declared, code, key => messages[key] || key, true)
+    const sourceId = display.find(item => item.id === 'detail.sourceId')
+    assert.equal(sourceId.name, declared[0].name)
+    assert.equal(sourceId.type, declared[0].type)
+    assert.equal(sourceId.format, declared[0].format)
+
+    const payload = model.buildTemplatePayload(model.createTemplateDraft(create(code)))
+    assert.ok(payload.variableDefinitions.every(item => !Object.hasOwn(item, 'defaultValue')))
+    assert.ok(!JSON.stringify(payload).includes(sourceName))
+  }
 })
 
 test('场景只保留场景名称及触发方式，公告只保留标题、摘要和类型', () => {
@@ -148,6 +271,8 @@ test('默认变量去除传入演示 defaultValue，示例替换只影响预览�
   const record = create('alarm-device', 'email:embedded', incoming)
   const original = structuredClone(record)
   const examples = defaults.prototypePreviewExamples(business('alarm-device'))
+  assert.equal(examples['detail.targetType'], '设备')
+  assert.equal(examples['detail.sourceType'], '设备')
   assert.equal(examples['detail.targetName'], '温度设备 A')
   assert.equal(examples['detail.alarmTime'], '2026-01-01 12:00:00')
   assert.match(model.previewTemplateText(record.template.text, examples), /温度设备 A/)
@@ -156,7 +281,10 @@ test('默认变量去除传入演示 defaultValue，示例替换只影响预览�
   assert.deepEqual(record, original)
   assert.equal(incoming[0].defaultValue, '不应保存的演示设备')
   assert.equal(payload.variableDefinitions.find(value => value.id === 'detail.targetName').expands.source, true)
-  assert.equal(defaults.prototypePreviewExamples(business('alarm-device-relieve'))['detail.event'], 'relieve')
+  const relieve = defaults.prototypePreviewExamples(business('alarm-device-relieve'))
+  assert.equal(relieve['detail.targetType'], '设备')
+  assert.equal(relieve['detail.sourceType'], '设备')
+  assert.equal(relieve['detail.event'], 'relieve')
   assert.equal(Object.hasOwn(defaults.prototypePreviewExamples(business('scene')), 'detail.targetName'), false)
 })
 

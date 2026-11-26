@@ -30,6 +30,7 @@
             "owner": "iot",
             "id": "system-message-notification-channels",
             "url": "/system/notification/channels",
+            "icon": "icon-yuandian",
             "sortIndex": 10,
             "i18nMessages": {
               "name": {
@@ -134,6 +135,13 @@
                       "query",
                       "delete"
                     ]
+                  },
+                  {
+                    "permission": "notify-channel",
+                    "actions": [
+                      "query",
+                      "delete"
+                    ]
                   }
                 ]
               },
@@ -193,10 +201,11 @@
               }
             ],
             "accessSupport": {
-              "text": "不支持",
-              "value": "unsupported"
+              "text": "支持",
+              "value": "support"
             },
-            "supportDataAccess": false
+            "supportDataAccess": true,
+            "assetTypes": ["notifyConfig"]
           },
           {
             "code": "system/MessageNotification/Templates",
@@ -204,6 +213,7 @@
             "owner": "iot",
             "id": "system-message-notification-templates",
             "url": "/system/notification/templates",
+            "icon": "icon-yuandian",
             "sortIndex": 20,
             "i18nMessages": {
               "name": {
@@ -384,10 +394,11 @@
               }
             ],
             "accessSupport": {
-              "text": "不支持",
-              "value": "unsupported"
+              "text": "支持",
+              "value": "support"
             },
-            "supportDataAccess": false
+            "supportDataAccess": true,
+            "assetTypes": ["notifyConfig"]
           },
           {
             "code": "system/MessageNotification/Records",
@@ -395,6 +406,7 @@
             "owner": "iot",
             "id": "system-message-notification-records",
             "url": "/system/notification/records",
+            "icon": "icon-yuandian",
             "sortIndex": 30,
             "i18nMessages": {
               "name": {

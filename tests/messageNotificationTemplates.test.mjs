@@ -17,12 +17,16 @@ const cache = new Map()
 const locale = { useI18n: () => ({ t: (key, args) => args?.name ? `Example ${args.name}` : key }) }
 const dependencies = {
   vue, 'vue-i18n': locale,
+  '@jetlinks-web-core/components/DocumentHelp': { __esModule: true, default: vue.defineComponent({
+    props: ['code', 'helpKey'], setup: props => () => vue.h('span', { 'data-help-code': props.code, 'data-help-key': props.helpKey }),
+  }) },
   '@jetlinks-web/core': { request: {} },
   '@jetlinks-web-core/hooks/useNotificationConfigNavigation': { useNotificationConfigNavigation: () => ({ available: vue.ref(true), open() {} }) },
   '@jetlinks-web-core/components/Upload/utils': { getFileName: file => file.name },
   '@jetlinks-web/utils': { downloadFileByUrl() {}, onlyMessage() {} },
   '@jetlinks-web-core/utils': { getImageUrl: id => `/files/${encodeURIComponent(id)}` },
   '@jetlinks-web-core/store/menu': { useMenuStore: () => ({ jumpPage() {} }) },
+  '@jetlinks-web-core/store/auth': {},
   // 页面守卫用例不渲染子组件，AutoTree 的真实布局由浏览器验证。
   '@jetlinks-web-core/components/AutoTree': { __esModule: true, default: () => null },
   '@jetlinks-web-core/components/Upload/File/index.vue': { __esModule: true, default: () => null },
@@ -72,7 +76,8 @@ function mockApi() {
     queryTemplateDirectory: async () => [],
     getBusinessTemplate: async (owner, type) => type === 'notifier-email' ? { channel: { id: 'binding', providerId: owner, channelProvider: type, state: 'enabled', channelConfiguration: { templateId: 'second', notifierId: 'smtp-one' } }, template: record('second', { type: 'email' }) } : undefined,
     saveBusinessTemplate: async (owner, type, payload) => { calls.push(['saveBusinessTemplate', owner, type, structuredClone(payload)]); return { channel: { ...payload.channel, id: 'binding', providerId: owner, channelConfiguration: { ...payload.channel.channelConfiguration, templateId: 'stpl_binding' } }, template: { ...payload.template, id: 'stpl_binding' } } },
-    setBusinessEnabled: async (...args) => { calls.push(['setBusinessEnabled', ...args]) },
+    saveBusinessChannel: async (...args) => { calls.push(['saveBusinessChannel', ...args]) },
+    queryInsideMailChannel: async () => undefined,
     queryTypes: async () => channelTypes,
     queryProviders: async type => channelProviders[type] || [],
     getTemplateMetadata: async () => ({ properties: [] }),
@@ -81,6 +86,7 @@ function mockApi() {
     saveBusinessTemplates: async (provider, info) => ({ ...info, provider: { ...info.provider, id: `saved-${provider}` } }),
     queryTemplates: async query => { calls.push(['queryTemplates', query]); return { data: [record()] } },
     queryConfigs: async query => { calls.push(['queryConfigs', query]); return { data: [{ id: 'smtp-one', name: 'SMTP', type: 'email', provider: 'embedded', configuration: {} }] } },
+    async getConfig(id) { return (await this.queryAllConfigs()).find(config => config.id === id) },
     getTemplate: async id => { calls.push(['getTemplate', id]); return record(id) },
     updateTemplate: async payload => { calls.push(['updateTemplate', structuredClone(payload)]); return undefined },
     createTemplate: async payload => { calls.push(['createTemplate', structuredClone(payload)]); return undefined },
@@ -317,7 +323,7 @@ test('actual editor setup restores focus and inserts a variable over the selecte
   let focused = false
   let selection
   const setup = Editor.setup({ draft, existing: true, configs: [], configState: 'ready' }, { expose() {}, emit() {} })
-  setup.captureCaret({ target: { selectionStart: 4, selectionEnd: 12, focus: () => { focused = true }, setSelectionRange: (...args) => { selection = args } } }, 'text')
+  setup.editor.captureCaret({ target: { selectionStart: 4, selectionEnd: 12, focus: () => { focused = true }, setSelectionRange: (...args) => { selection = args } } }, 'text')
   await setup.insertVariable('device.name')
   assert.equal(draft.text, 'abc ${device.name} xyz')
   assert.equal(focused, true)
@@ -428,13 +434,14 @@ async function mountTemplatePage(query = {}, permission = () => true, options = 
   const api = mockApi()
   const businessTypes = clone(options.businessTypes ?? directoryFixture.businessTypes)
   const records = new Map()
+  const bindingKey = (topic, type, key) => [topic, type, ...(key ? [key] : [])].join('/')
   const independent = [record('first'), record('second')]
   for (const business of businessTypes) {
     business.channels = (business.channels || []).map(binding => {
       const template = record(binding.channelConfiguration.templateId)
       const channel = { ...binding, providerId: business.id,
         channelConfiguration: { ...binding.channelConfiguration, notifierId: template.configId } }
-      records.set(`${business.id}/${channel.channelProvider}`, { channel, template })
+      records.set(bindingKey(business.id, channel.channelProvider, channel.channelKey), { channel, template })
       return channel
     })
   }
@@ -448,24 +455,29 @@ async function mountTemplatePage(query = {}, permission = () => true, options = 
     return { data: [...independent, ...[...records.values()].map(item => clone(item.template))] }
   }
   api.queryBusinessVariables = async id => { api.calls.push(['queryBusinessVariables', id]); return [{ id: 'targetName', name: '设备名称', type: 'string' }] }
-  api.getBusinessTemplate = async (id, channelProvider) => {
-    api.calls.push(['getBusinessTemplate', id, channelProvider])
-    return clone(records.get(`${id}/${channelProvider}`))
+  api.getBusinessTemplate = async (id, channelProvider, key) => {
+    api.calls.push(['getBusinessTemplate', id, channelProvider, ...(key ? [key] : [])])
+    return clone(records.get(bindingKey(id, channelProvider, key)))
   }
   // The server assigns topic, channel and template IDs; the page must use the returned binding.
   function persistItem(providerId, value) {
     const saved = clone(value)
-    saved.channel.id ||= `channel-${providerId}-${saved.channel.channelProvider}`
+    const { channelProvider, channelKey } = saved.channel
+    const suffix = channelKey ? `-${channelKey}` : ''
+    saved.channel.state ??= records.get(bindingKey(providerId, channelProvider, channelKey))?.channel.state ?? 'enabled'
+    saved.channel.id ||= `channel-${providerId}-${channelProvider}${suffix}`
     saved.channel.providerId = providerId
-    saved.template.id ||= `template-${providerId}-${saved.channel.channelProvider}`
+    saved.template.id ||= `template-${providerId}-${channelProvider}${suffix}`
     saved.channel.channelConfiguration.templateId = saved.template.id
     saved.channel.channelConfiguration.notifierId = saved.template.configId
-    records.set(`${providerId}/${saved.channel.channelProvider}`, clone(saved))
+    records.set(bindingKey(providerId, channelProvider, channelKey), clone(saved))
     return saved
   }
   api.saveBusinessTemplate = async (id, channelProvider, value) => {
     api.calls.push(['saveBusinessTemplate', id, channelProvider, clone(value)])
-    return persistItem(id, value)
+    const saved = persistItem(id, value)
+    // 现有保存接口会为省略的状态填充响应默认值，数据库仍保留已有状态。
+    return { ...saved, channel: { ...saved.channel, state: value.channel.state ?? 'enabled' } }
   }
   api.saveBusinessTemplates = async (provider, value) => {
     api.calls.push(['saveBusinessTemplates', provider, clone(value)])
@@ -495,6 +507,7 @@ async function mountTemplatePage(query = {}, permission = () => true, options = 
   })
   dependencies['@jetlinks-web/hooks'] ||= {}
   dependencies['@jetlinks-web/hooks'].usePermission = code => ({ hasPerm: vue.ref(permission(code.value)) })
+  dependencies['@jetlinks-web-core/store/auth'].useAuthStore = () => ({ hasPermission: permission })
   const Page = load(resolve(templatesRoot, 'index.vue'), false).default
   let page
   const renderer = vue.createRenderer({
@@ -515,6 +528,10 @@ const business = (provider = 'scene', templateId = 'second', channelProvider = '
 
 test('business entry resolves the actual bound template/provider and preserves its topic and return context', async () => {
   const current = await mountTemplatePage({ topicProvider: 'scene', channelProvider: 'notifier-dingTalk', q: 'kept' }, () => true, {
+    queryAllConfigs: async () => [
+      { id: 'smtp-one', name: 'SMTP', type: 'email', provider: 'embedded', configuration: {} },
+      { id: 'ding-config', name: '工作通知', type: 'dingTalk', provider: 'dingTalkMessage', configuration: { agentId: '42' } },
+    ],
     queryTemplateDirectory: async () => [business('scene', 'ding-template', 'notifier-dingTalk')],
     getBusinessTemplate: async (owner, type) => type === 'notifier-dingTalk' ? { channel: { providerId: owner, channelProvider: type }, template: record('ding-template', { type: 'dingTalk', provider: 'dingTalkMessage', configId: 'ding-config' }) } : undefined,
     queryTemplates: async () => ({ data: [record('ding-template', { type: 'dingTalk', provider: 'dingTalkMessage', configId: 'ding-config' })] }),
@@ -940,9 +957,11 @@ test('first save adopts actual topic and template IDs, preserves the sibling dra
     await settlePage()
     const created = current.api.calls.find(([name]) => name === 'saveBusinessTemplates')
     assert.equal(created[1], 'aiComplianceAlarm')
-    assert.equal(created[2].provider.state, 'disabled')
+    assert.equal(created[2].provider.state, 'enabled')
+    assert.equal(page.business.value.state, 'enabled')
     assert.equal(created[2].channels.length, 1)
     assert.equal(created[2].channels[0].channel.channelProvider, 'notifier-email')
+    assert.equal(created[2].channels[0].channel.state, 'enabled')
     assert.equal(page.business.value.id, 'saved-aiComplianceAlarm')
     assert.equal(page.draft.value.id, 'template-saved-aiComplianceAlarm-notifier-email')
     assert.equal(current.route.query.business, page.business.value.id)
@@ -959,7 +978,8 @@ test('first save adopts actual topic and template IDs, preserves the sibling dra
     await settlePage()
     const updated = current.api.calls.find(([name]) => name === 'saveBusinessTemplate')
     assert.deepEqual(updated.slice(1, 3), ['saved-aiComplianceAlarm', 'notifier-webhook'])
-    assert.equal(page.draft.value.id, 'template-saved-aiComplianceAlarm-notifier-webhook')
+    assert.equal(updated[3].channel.channelKey, 'hook-one')
+    assert.equal(page.draft.value.id, 'template-saved-aiComplianceAlarm-notifier-webhook-hook-one')
     assert.equal(page.workspace.hasDirtyDrafts.value, false)
     const other = current.businessTypes.find(item => item.provider === 'aiSecurityAlarm')
     await page.selectTemplate(businessKey(other))
@@ -1043,30 +1063,74 @@ test('standalone new drafts can be cancelled without a write and read-only users
 })
 
 
-test('business directory retains only business groups and actual bindings without guessing name associations', () => {
-  const { buildTemplateDirectory, filterTemplateDirectory, flattenTemplateDirectory } = load(resolve(templatesRoot, 'templateDirectoryModel.ts'))
+test('business directory orders the three known groups and appends extensions with their actual bindings', () => {
+  const { buildTemplateDirectory, filterTemplateDirectory, flattenTemplateDirectory, templateBusinessKey } = load(resolve(templatesRoot, 'templateDirectoryModel.ts'))
   const templates = [record('template-alarm'), ...directoryFixture.templates, record('template-maintenance'), record('unbound', { name: '设备告警 · 邮件' })]
-  const tree = buildTemplateDirectory(templates, directoryFixture.businessTypes, { other: '其他' }, key => key)
-  assert.deepEqual(tree.map(node => node.title), ['物联告警', '视联告警', '其他'])
+  const names = { iot: '物联告警', video: '视联告警', system: '系统消息' }
+  const translate = key => names[key.split('.').at(-1)] || key
+  const [device, recovery, compliance, security, scene, maintenance] = directoryFixture.businessTypes
+  const businessEvent = { id: 'businessEvent', name: '业务监控' }
+  const bulletin = { id: 'bulletin-config', provider: 'SystemBulletin', name: '系统公告', type: { id: 'SystemBulletin', name: '系统公告' }, channels: [] }
+  const extension = { provider: 'extension-event', name: '扩展事件', type: { id: 'system', name: '扩展运维' }, channels: [] }
+  // 打乱已知业务顺序，覆盖原分组相同的业务，以及与页面分组使用相同 ID 的扩展。
+  const businesses = [
+    extension,
+    { ...maintenance, name: '系统运行异常', type: { id: 'systemEvent', name: '系统运维' } },
+    security,
+    { provider: 'device-transparent-codec', name: '设备透传消息解析异常', type: businessEvent, channels: [] },
+    { provider: 'extension-monitor', name: '扩展监控', type: businessEvent, channels: [] },
+    { ...scene, type: businessEvent },
+    recovery,
+    compliance,
+    device,
+    bulletin,
+  ]
+  const before = structuredClone(businesses)
+  const tree = buildTemplateDirectory(templates, businesses, { other: '其他' }, translate)
+  assert.deepEqual(tree.map(node => node.title), ['物联告警', '视联告警', '系统消息', '扩展运维', '业务监控'])
+  assert.equal(new Set(tree.map(node => node.key)).size, tree.length)
+  assert.deepEqual(tree.map(group => group.children.map(node => node.business.provider)), [
+    ['alarm-device', 'alarm-device-relieve', 'scene', 'device-transparent-codec'],
+    ['aiComplianceAlarm', 'aiSecurityAlarm'],
+    ['SystemBulletin', 'system-event'],
+    ['extension-event'],
+    ['extension-monitor'],
+  ])
+  assert.deepEqual(businesses, before)
   const alarm = tree[0].children[0]
   assert.equal(alarm.title, '设备告警')
   assert.equal(alarm.templateId, 'template-alarm')
-  assert.equal(alarm.children[0].title, '告警解除')
-  assert.equal(alarm.children[0].templateId, 'template-relieve')
+  assert.equal(alarm.business, device)
+  assert.equal(alarm.key, templateBusinessKey(device))
+  assert.equal(alarm.hasTemplate, true)
+  const relieve = tree[0].children[1]
+  assert.equal(relieve.title, '告警解除')
+  assert.equal(relieve.templateId, 'template-relieve')
+  assert.equal(relieve.key, templateBusinessKey(recovery))
+  assert.ok(tree.every(group => group.children.every(node => !node.children?.length)))
+  assert.equal(tree[2].children[1].templateId, 'template-maintenance')
   assert.equal(tree[1].children[0].selectable, true)
   assert.ok(flattenTemplateDirectory(tree).every(node => node.templateId !== 'unbound'))
-  assert.deepEqual(buildTemplateDirectory(templates, [], { other: '其他' }, key => key), [])
+  assert.deepEqual(buildTemplateDirectory(templates, [], { other: '其他' }, translate), [])
   const filtered = filterTemplateDirectory(tree, 'TEMPLATE-RELIEVE')
   assert.equal(filtered.length, 1)
   assert.equal(filtered[0].title, '物联告警')
-  assert.equal(filtered[0].children[0].children[0].templateId, 'template-relieve')
+  assert.equal(filtered[0].children[0].templateId, 'template-relieve')
   assert.deepEqual(filterTemplateDirectory(tree, 'missing-value'), [])
   assert.equal(filterTemplateDirectory(tree, '视联告警')[0].children.length, 2)
-  const orphan = buildTemplateDirectory(templates, [directoryFixture.businessTypes[1]], { other: '其他' }, key => key)
+  assert.equal(filterTemplateDirectory(tree, '系统公告')[0].children[0].business.provider, 'SystemBulletin')
+  assert.equal(filterTemplateDirectory(tree, '场景联动')[0].title, '物联告警')
+  assert.equal(filterTemplateDirectory(tree, '透传消息')[0].title, '物联告警')
+  const orphan = buildTemplateDirectory(templates, [directoryFixture.businessTypes[1]], { other: '其他' }, translate)
   assert.equal(orphan[0].children[0].templateId, 'template-relieve')
+  assert.deepEqual(orphan.map(node => node.title), ['物联告警'])
+  assert.deepEqual(filterTemplateDirectory(orphan, '视联告警'), [])
+  const english = buildTemplateDirectory([], [bulletin], { other: 'Other' }, key => `English ${key.split('.').at(-1)}`)
+  assert.deepEqual(english.map(node => node.title), ['English system'])
+  assert.equal(english[0].children[0].selectable, true)
 })
 
-test('directory selects the child actual ID, preserves group and business collapse on search and reveals deep-linked children', async () => {
+test('directory keeps alarm businesses at the same level and reveals the selected group after search or a deep link', async () => {
   const { useTemplateDirectory } = load(resolve(templatesRoot, 'hooks/useTemplateDirectory.ts'))
   const props = vue.reactive({ templates: [record('template-alarm'), ...directoryFixture.templates], businessTypes: directoryFixture.businessTypes,
     selectedId: 'template-alarm', state: 'ready', directoryState: 'ready', disabled: false })
@@ -1074,34 +1138,104 @@ test('directory selects the child actual ID, preserves group and business collap
   const scope = vue.effectScope()
   const directory = scope.run(() => useTemplateDirectory(props, (...args) => events.push(args)))
   const group = directory.visibleTemplates.value[0]
-  const parent = group.children[0]
-  const child = parent.children[0]
-  assert.ok(directory.expandedKeys.value.includes(parent.key))
-  directory.expand([group.key])
-  assert.ok(!directory.expandedKeys.value.includes(parent.key))
+  const alarm = group.children[0]
+  const relieve = group.children[1]
+  assert.equal(alarm.business.provider, 'alarm-device')
+  assert.equal(relieve.business.provider, 'alarm-device-relieve')
+  assert.equal(directory.expandedKeys.value.includes(alarm.key), false)
+  assert.equal(directory.expandedKeys.value.includes(relieve.key), false)
   directory.expand([])
   assert.ok(!directory.expandedKeys.value.includes(group.key))
   directory.search.value = '解除'
   assert.ok(directory.expandedKeys.value.includes(group.key))
-  assert.ok(directory.expandedKeys.value.includes(parent.key))
   directory.expand([])
   assert.ok(directory.expandedKeys.value.includes(group.key))
   directory.search.value = ''
   assert.ok(!directory.expandedKeys.value.includes(group.key))
-  assert.ok(!directory.expandedKeys.value.includes(parent.key))
-  directory.select([child.key])
-  assert.deepEqual(events, [['select', child.key]])
+  directory.select([relieve.key])
+  assert.deepEqual(events, [['select', relieve.key]])
   directory.select([])
   directory.select([group.key])
   props.disabled = true
-  directory.select([parent.key])
+  directory.select([alarm.key])
   assert.equal(events.length, 1)
   props.selectedId = 'template-relieve'
   await vue.nextTick()
-  assert.deepEqual(directory.selectedKeys.value, [child.key])
+  assert.deepEqual(directory.selectedKeys.value, [relieve.key])
   assert.ok(directory.expandedKeys.value.includes(group.key))
-  assert.ok(directory.expandedKeys.value.includes(parent.key))
   scope.stop()
+})
+
+test('multiple bound templates remain selectable at level two with stable keys and business context', async () => {
+  const { buildTemplateDirectory, filterTemplateDirectory, templateBusinessKey } = load(resolve(templatesRoot, 'templateDirectoryModel.ts'))
+  const { useTemplateDirectory } = load(resolve(templatesRoot, 'hooks/useTemplateDirectory.ts'))
+  const business = structuredClone(directoryFixture.businessTypes[0])
+  business.channels.push(
+    { channelConfiguration: { templateId: 'template-backup' } },
+    { channelConfiguration: { templateId: 'template-alarm' } },
+    { channelConfiguration: { templateId: 'missing-template' } },
+  )
+  const templates = [record('template-alarm', { name: '主邮件' }), record('template-backup', { name: '备用邮件' }), record('unbound')]
+  const before = JSON.stringify({ business, templates })
+  const props = vue.reactive({ templates, businessTypes: [business], selectedId: 'template-backup',
+    state: 'ready', directoryState: 'ready', disabled: false })
+  const events = []
+  const scope = vue.effectScope()
+  const directory = scope.run(() => useTemplateDirectory(props, (...args) => events.push(args)))
+  try {
+    const group = directory.visibleTemplates.value[0]
+    const [owner, primary, backup] = group.children
+    assert.equal(group.children.length, 3)
+    assert.ok(group.children.every(node => !node.children?.length))
+    assert.equal(owner.key, templateBusinessKey(business))
+    assert.equal(owner.hasTemplate, true)
+    assert.equal(owner.templateId, undefined)
+    assert.equal(primary.title, '设备告警 · 主邮件')
+    assert.equal(backup.title, '设备告警 · 备用邮件')
+    assert.equal(backup.key, JSON.stringify([owner.key, 'template-backup']))
+    assert.equal(backup.templateId, 'template-backup')
+    assert.deepEqual(directory.selectedKeys.value, [backup.key])
+    directory.select([backup.key])
+    directory.select([owner.key])
+    assert.deepEqual(events, [['select', 'template-backup'], ['select', owner.key]])
+    directory.expand([])
+    directory.search.value = '备用邮件'
+    assert.ok(directory.expandedKeys.value.includes(group.key))
+    assert.deepEqual(directory.visibleTemplates.value[0].children.map(node => node.key), [owner.key, backup.key])
+    directory.search.value = ''
+    assert.equal(directory.expandedKeys.value.includes(group.key), false)
+    props.selectedId = 'template-alarm'
+    await vue.nextTick()
+    assert.deepEqual(directory.selectedKeys.value, [primary.key])
+    assert.ok(directory.expandedKeys.value.includes(group.key))
+    assert.equal(JSON.stringify({ business, templates }), before)
+    const tree = buildTemplateDirectory(templates, [business], { other: '其他' }, key => key)
+    assert.equal(filterTemplateDirectory(tree, 'unbound').length, 0)
+  } finally { scope.stop() }
+})
+
+test('an instance-scoped directory keeps one leaf per business and searches its bound templates', () => {
+  const { buildTemplateDirectory, filterTemplateDirectory } = load(resolve(templatesRoot, 'templateDirectoryModel.ts'))
+  const [alarm, recovery] = structuredClone(directoryFixture.businessTypes)
+  alarm.channels = ['robot-template-a', 'robot-template-b'].map(templateId => ({
+    channelProvider: 'notifier-dingTalk', channelConfiguration: { templateId },
+  }))
+  const robotTemplate = (id, configId) => record(id, { type: 'dingTalk', provider: 'dingTalkRobotWebHook', configId })
+  const templates = [robotTemplate('robot-template-a', 'robot-a'), robotTemplate('robot-template-b', 'robot-b')]
+  for (const [configId, expected, other] of [
+    ['robot-a', 'robot-template-a', 'robot-template-b'], ['robot-b', 'robot-template-b', 'robot-template-a'],
+  ]) {
+    const tree = buildTemplateDirectory(templates, [alarm, recovery], { other: '其他' }, key => key, configId)
+    const leaves = tree[0].children
+    assert.deepEqual(leaves.map(node => node.title), ['设备告警', '告警解除'])
+    assert.equal(leaves[0].templateId, expected)
+    assert.equal(leaves[0].hasTemplate, true)
+    assert.equal(leaves[1].hasTemplate, false)
+    assert.equal(filterTemplateDirectory(tree, expected)[0].children[0].key, leaves[0].key)
+    assert.deepEqual(filterTemplateDirectory(tree, other), [])
+  }
+  const noConfig = buildTemplateDirectory(templates, [alarm, recovery], { other: '其他' }, key => key, '')
+  assert.deepEqual(noConfig[0].children.map(node => node.hasTemplate), [false, false])
 })
 
 test('business directory ignores late responses after refresh, permission loss and unmount', async () => {
@@ -1135,41 +1269,73 @@ test('business directory ignores late responses after refresh, permission loss a
   assert.deepEqual(directory.businessTypes.value, [])
 })
 
-test('explicit activation keeps the prototype draft and adopts the real business record', async () => {
-  let directory = [{ provider: 'scene', name: 'Scene', state: 'disabled', channels: [] }]
-  const current = await mountTemplatePage({ topicProvider: 'scene' }, () => true, {
-    queryTemplateDirectory: async () => directory,
-    getBusinessTemplate: async () => undefined,
-    setBusinessEnabled: async (id, enabled) => { assert.equal(id, 'scene'); assert.equal(enabled, true); directory = [{ ...directory[0], id: 'actual-scope-id', state: 'enabled' }] },
-  })
-  try {
-    assert.equal(current.page.isDefault.value, true)
-    current.page.startEditing()
-    current.page.draft.value.subject = 'Unsaved before activation'
-    assert.equal(current.api.calls.some(call => call[0].startsWith('saveBusiness')), false)
-    await current.page.toggleBusiness()
-    await settlePage()
-    assert.equal(current.route.query.topicProvider, 'actual-scope-id')
-    assert.equal((current.page.business.value?.id || current.page.business.value?.provider || ''), 'actual-scope-id')
-    assert.equal(current.page.draft.value.type, 'email')
-    assert.equal(current.page.draft.value.subject, 'Unsaved before activation')
-    assert.equal(current.page.channelEnabled.value, true)
-  } finally { current.close() }
-})
-
-test('read-only template users query independent templates without requesting all-for-save or enabling businesses', async () => {
-  let reads = 0, writes = 0
+test('read-only template users query independent templates without requesting all-for-save', async () => {
+  let reads = 0
   const current = await mountTemplatePage({ templateId: 'first', channel: 'email:embedded' }, code => code.endsWith(':query'), {
-    queryTemplateDirectory: async () => { reads++; return [business()] }, setBusinessEnabled: async () => { writes++ },
+    queryTemplateDirectory: async () => { reads++; return [business()] },
   })
   try {
     assert.equal(current.page.draft.value.id, 'first')
     assert.equal(current.page.canManage.value, false)
     assert.equal(current.page.canSave.value, false)
-    await current.page.toggleBusiness()
     assert.equal(reads, 0)
-    assert.equal(writes, 0)
   } finally { current.close() }
+})
+
+test('补齐站内信只保存当前类型的缺失渠道，写入失败可重试并保留模板草稿', async () => {
+  const definition = { channelProvider: 'inside-mail', name: '站内信', state: 'enabled' }
+  const email = { id: 'mail', channelProvider: 'notifier-email', state: 'disabled' }
+  const target = { id: 'scene-scope', provider: 'scene', name: '场景联动', state: 'enabled',
+    channels: [email], defaultSubscribed: false, defaultNotifyChannels: ['mail'] }
+  const writes = []
+  const current = await mountTemplatePage({ business: target.id }, () => true, {
+    queryInsideMailChannel: async () => definition,
+    queryTemplateDirectory: async () => structuredClone([target]),
+    getBusinessTemplate: async () => undefined,
+    saveBusinessChannel: async (id, value) => {
+      writes.push([id, structuredClone(value)])
+      if (writes.length === 1) throw { status: 403 }
+      target.channels.push({ ...value, providerId: id, id: 'inbox-id' })
+    },
+  })
+  try {
+    const { page } = current
+    assert.equal(page.canFillInsideMail.value, true)
+    page.startEditing()
+    page.draft.value.subject = '保留的主题草稿'
+    await page.fillInsideMail()
+    assert.equal(page.businessActionState.value, 'forbidden')
+    assert.equal(page.canFillInsideMail.value, true)
+    assert.deepEqual(current.messages, [])
+    await page.fillInsideMail()
+    assert.equal(page.businessActionState.value, 'ready')
+    assert.deepEqual(writes, [[target.id, definition], [target.id, definition]])
+    assert.deepEqual(page.business.value, target)
+    assert.equal(page.canFillInsideMail.value, false)
+    assert.equal(page.draft.value.subject, '保留的主题草稿')
+    assert.deepEqual(current.messages, [['messageNotification.templates.fillInsideMailSucceeded', 'success']])
+  } finally { current.close() }
+})
+
+test('补齐站内信重读后保留已有禁用渠道和默认站内信，编辑权限缺失时禁止写入', async () => {
+  const definition = { channelProvider: 'inside-mail', name: '站内信', state: 'enabled' }
+  for (const mode of ['disabled', 'default', 'add-only']) {
+    const target = { id: 'scene-scope', provider: 'scene', name: '场景联动', state: 'enabled', channels: [] }
+    const current = await mountTemplatePage({ business: target.id }, code => mode !== 'add-only' || !code.endsWith(':update'), {
+      queryInsideMailChannel: async () => definition,
+      queryTemplateDirectory: async () => structuredClone([target]),
+      getBusinessTemplate: async () => undefined,
+      saveBusinessChannel: async () => assert.fail('已有设置或无编辑权限时不得写入'),
+    })
+    try {
+      assert.equal(current.page.canFillInsideMail.value, mode !== 'add-only')
+      if (mode === 'disabled') target.channels.push({ ...definition, id: 'old-inbox', providerId: target.id, state: 'disabled' })
+      if (mode === 'default') target.defaultNotifyChannels = ['inside-mail']
+      await current.page.fillInsideMail()
+      assert.equal(current.page.canFillInsideMail.value, false)
+      assert.deepEqual(current.messages, [])
+    } finally { current.close() }
+  }
 })
 
 test('five business channels save single bindings, preserve states and receiver mapping, and use server IDs on repeat saves', async () => {
@@ -1187,6 +1353,12 @@ test('five business channels save single bindings, preserve states and receiver 
     api.queryAllConfigs = async () => [{ id: 'exact-config', name: 'Exact', type: channelId.split(':')[0], provider: channelId.split(':')[1], configuration: {} }]
     let persisted
     api.getBusinessTemplate = async () => persisted
+    const save = api.saveBusinessTemplate
+    api.saveBusinessTemplate = async (...args) => {
+      const saved = await save(...args)
+      persisted = { ...saved, channel: { ...saved.channel, state: persisted?.channel.state ?? saved.channel.state } }
+      return saved
+    }
     const scope = vue.effectScope()
     const workspace = scope.run(() => useTemplateWorkspace(access(), api))
     try {
@@ -1196,10 +1368,10 @@ test('five business channels save single bindings, preserve states and receiver 
       workspace.draft.value.subject = 'Subject'
       workspace.draft.value.text = 'Body'
       workspace.draft.value.templateJson = JSON.stringify(content)
-      assert.equal(workspace.channelEnabled.value, true)
       assert.equal(await workspace.saveTemplate(), true)
       const first = api.calls.find(call => call[0] === 'saveBusinessTemplate')
       assert.equal(first[1], 'scope-a')
+      assert.equal(first[3].channel.state, 'enabled')
       assert.equal(first[3].channel.channelConfiguration.notifierId, 'exact-config')
       assert.equal(first[3].template.configId, 'exact-config')
       assert.equal(first[3].template.id, undefined)
@@ -1208,19 +1380,19 @@ test('five business channels save single bindings, preserve states and receiver 
       assert.equal(first[3].channel.channels, undefined)
       assert.deepEqual(owner, before)
       assert.equal(workspace.draft.value.id, 'stpl_binding')
-      workspace.channelEnabled.value = false
+      workspace.draft.value.name = 'Discarded template name'
       assert.equal(workspace.dirty.value, true)
       await workspace.discardDraft()
-      assert.equal(workspace.channelEnabled.value, true)
+      assert.equal(workspace.draft.value.name, 'Business template')
       assert.equal(workspace.dirty.value, false)
-      workspace.channelEnabled.value = false
+      workspace.draft.value.name = 'Updated template name'
       assert.equal(await workspace.saveTemplate(), true)
       const second = api.calls.filter(call => call[0] === 'saveBusinessTemplate')[1][3]
       assert.equal(second.template.id, 'stpl_binding')
-      assert.equal(second.channel.state, 'disabled')
-      assert.equal(workspace.channelEnabled.value, false)
+      assert.equal(second.template.name, 'Updated template name')
+      assert.equal(second.channel.state, undefined)
       assert.equal(workspace.dirty.value, false)
-      assert.equal(api.calls.some(call => ['createTemplate', 'updateTemplate', 'setBusinessEnabled'].includes(call[0])), false)
+      assert.equal(api.calls.some(call => ['createTemplate', 'updateTemplate', 'saveBusinessChannel'].includes(call[0])), false)
     } finally { scope.stop() }
   }
 })
@@ -1228,13 +1400,19 @@ test('five business channels save single bindings, preserve states and receiver 
 test('business drafts survive channel, vendor and asset-scope switches, failed saves and retries', async () => {
   const api = mockApi()
   const original = { id: 'binding', providerId: 'scope-a', channelProvider: 'notifier-email', state: { value: 'disabled' }, grant: { roles: ['role'] }, channelConfiguration: { templateId: 'old-independent', notifierId: 'smtp-one', variables: { custom: 'keep' } } }
-  api.getBusinessTemplate = async (owner, type) => owner === 'scope-a' && type === 'notifier-email' ? { channel: original, template: record('old-independent', { type: 'email' }) } : undefined
+  let persisted = { channel: original, template: record('old-independent', { type: 'email' }) }
+  api.getBusinessTemplate = async (owner, type) => owner === 'scope-a' && type === 'notifier-email' ? persisted : undefined
+  const saveBinding = api.saveBusinessTemplate
+  api.saveBusinessTemplate = async (...args) => {
+    const saved = await saveBinding(...args)
+    persisted = { ...saved, channel: { ...saved.channel, state: original.state } }
+    return { ...saved, channel: { ...saved.channel, state: 'enabled' } }
+  }
   const scope = vue.effectScope()
   const workspace = scope.run(() => useTemplateWorkspace(access(), api))
   try {
     const owner = { ...business(), id: 'scope-a', channels: [] }
     await workspace.loadBusiness(owner, 'email:embedded')
-    assert.equal(workspace.channelEnabled.value, false)
     workspace.draft.value.subject = 'Unsaved A'
     await workspace.loadBusiness({ ...owner, id: 'scope-b' }, 'email:embedded')
     assert.notEqual(workspace.draft.value.subject, 'Unsaved A')
@@ -1256,6 +1434,8 @@ test('business drafts survive channel, vendor and asset-scope switches, failed s
     assert.equal(await workspace.saveTemplate(), true)
     const payload = api.calls.find(call => call[0] === 'saveBusinessTemplate')[3]
     assert.equal(payload.template.id, 'old-independent')
+    assert.equal(payload.channel.state, undefined)
+    assert.deepEqual(workspace.entry.value.channel.state, original.state)
     assert.deepEqual(payload.channel.grant, original.grant)
     assert.equal(payload.channel.channelConfiguration.variables.custom, 'keep')
     assert.equal(original.channelConfiguration.templateId, 'old-independent')
@@ -1264,7 +1444,13 @@ test('business drafts survive channel, vendor and asset-scope switches, failed s
 
 test('missing sending config and supplier fields block writes; imported history preserves managed target', async () => {
   const api = mockApi()
-  api.getBusinessTemplate = async owner => ({ channel: { id: 'binding', providerId: owner, channelProvider: 'notifier-sms', channelConfiguration: { templateId: 'stpl_binding' } }, template: { ...record('stpl_binding'), type: 'sms', provider: 'aliyunSms', template: { code: 'SMS_OLD', signName: 'Old sign' } } })
+  let persisted
+  api.getBusinessTemplate = async owner => persisted ?? { channel: { id: 'binding', providerId: owner, channelProvider: 'notifier-sms', channelConfiguration: { templateId: 'stpl_binding' } }, template: { ...record('stpl_binding'), type: 'sms', provider: 'aliyunSms', template: { code: 'SMS_OLD', signName: 'Old sign' } } }
+  const save = api.saveBusinessTemplate
+  api.saveBusinessTemplate = async (...args) => {
+    persisted = await save(...args)
+    return persisted
+  }
   api.queryAllConfigs = async () => ['sms-config', 'sms-source'].map(id => ({ id, name: id, type: 'sms', provider: 'aliyunSms', configuration: {} }))
   api.getTemplate = async id => ({ ...record(id), type: 'sms', provider: 'aliyunSms', configId: 'sms-source', template: { code: 'SMS_SOURCE', signName: 'Approved' } })
   const scope = vue.effectScope()
@@ -1334,14 +1520,17 @@ test('channel link opens the first alarm Webhook and fixes its exact record befo
   const directory = [business('scene'), { ...business('alarm-device', ''), id: 'first-alarm' }, { ...business('alarm-device', ''), id: 'second-alarm' }]
   const current = await mountTemplatePage({ channel: 'webhook:http', businessSelection: 'first-alarm' }, () => true, {
     queryTemplateDirectory: async () => directory,
-    getBusinessTemplate: async (owner, provider) => { reads.push({ owner, provider }); return undefined },
+    getBusinessTemplate: async (owner, provider, channelKey) => { reads.push({ owner, provider, channelKey }); return undefined },
     queryTemplates: async () => ({ data: [] }),
   })
   try {
     assert.equal((current.page.business.value?.id || current.page.business.value?.provider || ''), 'first-alarm')
     assert.equal(current.page.channelId.value, 'webhook:http')
     assert.deepEqual(current.route.query, { channel: 'webhook:http', topicProvider: 'first-alarm' })
-    assert.deepEqual(reads, [{ owner: 'first-alarm', provider: 'notifier-webhook' }])
+    assert.deepEqual(reads, [
+      { owner: 'first-alarm', provider: 'notifier-webhook', channelKey: 'hook-one' },
+      { owner: 'first-alarm', provider: 'notifier-webhook', channelKey: undefined },
+    ])
     directory.reverse()
     current.page.reload()
     await settlePage()
@@ -1376,7 +1565,6 @@ test('first-alarm entry supports AI alarm placeholders without fabricating a sav
     assert.equal(current.page.channelId.value, 'webhook:http')
     assert.equal(current.page.draft.value.type, 'webhook')
     assert.equal(current.page.isDefault.value, true)
-    assert.equal(current.page.businessEnabled.value, false)
   } finally { current.close() }
 })
 

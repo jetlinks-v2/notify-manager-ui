@@ -2,27 +2,31 @@ import { computed, getCurrentScope, onScopeDispose, reactive, ref, type Ref } fr
 import { messageNotificationApi, type MessageNotificationApi } from '../../../../api/notice/messageNotification'
 import type { NoticeChannelConfig, NoticeChannelTemplateItem } from '../../../../api/notice-center'
 import {
-  classifyNotificationFailure, cloneNotificationValue, findNotificationChannel, notificationEnumValue,
+  classifyNotificationFailure, cloneNotificationValue, findNotificationChannel, notificationEnumValue, usesBusinessChannelKey,
   NotificationRequestError, withNotificationChannel,
   type NotificationLoadState, type NotificationTemplate, type NotificationVariable,
 } from '../shared'
 import { buildTemplatePayload, createTemplateDraft, newTemplateDraft, templateDraftFingerprint, type TemplateDraft } from './model'
-import { createPrototypeTemplate, hasPrototypeTemplate, prototypeAvailableVariables } from './definition/templateDefaults'
+import { createPrototypeTemplate, hasPrototypeTemplate, prototypeAvailableVariables, type PrototypeTranslate } from './definition/templateDefaults'
+import { filterUnsupportedRecommendedVariables, mergeTemplateVariableDeclarations } from '../../../notice/template/hooks/noticeTemplateModel'
+import { applyWorkRecipients, assertWorkConfig, emptyWorkRecipients, isWorkChannel, readWorkRecipients,
+  workRecipientContent, type WorkRecipients } from '../shared/workRecipients'
 import { useTemplateCatalog } from './hooks/useTemplateCatalog'
 import {
-  buildBusinessTemplateItem, businessDraftKey, businessIdentity, channelProviderFor,
-  hasDefiniteSaveRejection, mergeSavedBusiness, readBusinessTemplate, restoreBusinessDefaultDraft, type TemplateDraftEntry,
+  bindingConfigId, buildBusinessTemplateItem, businessChannelBindings, businessChannelKey, businessDraftKey, businessIdentity, channelProviderFor,
+  hasDefiniteSaveRejection, loadBusinessTemplateForConfig, mergeSavedBusiness, readBusinessChannelBinding, readBusinessTemplate, readSavedBusinessTemplate,
+  restoreBusinessDefaultDraft, type TemplateDraftEntry,
 } from './workspace/businessTemplates'
 
 interface WorkspaceAccess { query: Ref<boolean>; add: Ref<boolean>; update: Ref<boolean> }
 
 /** Own business/provider drafts and legacy standalone links; late responses never replace the current selection. */
-export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotificationApi = messageNotificationApi) {
+export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotificationApi = messageNotificationApi, translate?: PrototypeTranslate) {
   const channelId = ref('email:embedded')
   const templates = ref<NotificationTemplate[]>([])
   const business = ref<NoticeChannelConfig>()
   const catalog = useTemplateCatalog(access.query, channelId, api)
-  const { channels, catalogState, configs, configState, channelConfigurationStates, metadata, metadataState } = catalog
+  const { channels, catalogState, configs, configurationsByChannel, configState, channelConfigurationStates, metadata, metadataState } = catalog
   const listState = ref<NotificationLoadState>('idle')
   const detailState = ref<NotificationLoadState>('idle')
   const saveState = ref<NotificationLoadState>('idle')
@@ -48,17 +52,17 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
       ? candidate : undefined
   })
   const draft = computed(() => entry.value?.draft)
-  const entryDirty = (item: TemplateDraftEntry) => item.baseline !== templateDraftFingerprint(item.draft) || item.enabled !== item.baselineEnabled
+  const entryDirty = (item: TemplateDraftEntry) => item.baseline !== templateDraftFingerprint(item.draft)
   const dirty = computed(() => Boolean(entry.value && entryDirty(entry.value)))
   const hasDirtyDrafts = computed(() => [...drafts.values()].some(entryDirty))
   const saveOutcomeUnknown = computed(() => Boolean(business.value && uncertainBusinesses.has(businessIdentity(business.value))))
   const availableVariables = computed<NotificationVariable[]>(() => {
     const selected = business.value
-    const values = selected ? prototypeAvailableVariables(selected, variablePools.get(businessIdentity(selected)) || []) : []
-    const merged = new Map(values.map(value => [value.id, cloneNotificationValue(value)]))
-    // Stored and currently edited definitions own their metadata; the insertion pool never becomes saved declarations by itself.
-    for (const value of draft.value?.variables || []) merged.set(value.id, cloneNotificationValue(value))
-    return [...merged.values()]
+    const values = selected ? prototypeAvailableVariables(selected, variablePools.get(businessIdentity(selected)) || [], translate) : []
+    // 推荐元数据只补全缺失项，不把可用变量池自动写入已保存声明。
+    return filterUnsupportedRecommendedVariables(selected?.provider,
+      mergeTemplateVariableDeclarations(values, draft.value?.variables || [], Boolean(selected)),
+    ).map(cloneNotificationValue)
   })
   const isDefault = computed(() => Boolean(entry.value?.prototype && !entry.value.existing))
   const hasContent = computed(() => Boolean(entry.value?.existing || entry.value?.prototype
@@ -69,11 +73,8 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
     && (entry.value.existing ? access.update.value : access.add.value)))
   const canSave = computed(() => Boolean(access.query.value && detailState.value === 'ready' && entry.value && !saveOutcomeUnknown.value
     && (entry.value.existing ? access.update.value : access.add.value)
+    && (entry.value.businessConfigId === undefined || entry.value.businessConfigId === draft.value?.configId)
     && configState.value === 'ready' && configs.value.some(config => config.id === draft.value?.configId)))
-  const channelEnabled = computed({ get: () => entry.value?.enabled ?? true, set: value => {
-    if (business.value && entry.value && canSave.value && !saving.value) entry.value.enabled = value
-  } })
-
   /** Build the dynamic directory and shared config snapshot without touching in-memory drafts. */
   async function loadCatalog() {
     await Promise.all([catalog.loadCatalog(), catalog.loadConfigs()])
@@ -106,13 +107,13 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
     if (channelId.value === id) { templates.value = templateLists.get(id) || []; listState.value = 'loading' }
     templateListStates.set(id, 'loading')
     const request = api.queryTemplates(withNotificationChannel({ paging: false }, channel)).then(result => {
-      if (epoch !== listEpoch || !access.query.value) return
+      if (epoch !== listEpoch || templateListRequests.get(id) !== request || !access.query.value) return
       const records = result.data.filter(value => notificationEnumValue(value.type) === channel.type && notificationEnumValue(value.provider) === channel.provider)
       const state = records.length ? 'ready' : 'empty'
       templateLists.set(id, records); templateListStates.set(id, state)
       if (channelId.value === id) { templates.value = records; listState.value = state }
     }).catch(error => {
-      if (epoch !== listEpoch) return
+      if (epoch !== listEpoch || templateListRequests.get(id) !== request) return
       const state = classifyNotificationFailure(error)
       templateListStates.set(id, state)
       if (channelId.value === id) listState.value = state
@@ -121,20 +122,36 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
     return request
   }
 
-  /** Deep links initialize only unbound drafts; unavailable explicit IDs stay unmatched instead of choosing another config. */
+  /** 使用旧版单通道的草稿可以原地选择配置，具名模板通过重新选择实例加载。 */
   function selectDraftConfig(current: TemplateDraftEntry | undefined, requestedConfigId?: string) {
-    if (current && !current.existing && !current.draft.configId) {
-      const configId = requestedConfigId || (configs.value.length === 1 ? configs.value[0].id : '')
-      if (!configId) return
-      current.draft.configId = configId
-      current.baselineDraft.configId = current.draft.configId
-      current.baseline = templateDraftFingerprint(current.baselineDraft)
-    }
+    if (!current || current.existing || current.businessConfigId !== undefined || current.draft.configId) return
+    const configId = requestedConfigId || (configs.value.length === 1 ? configs.value[0]?.id : undefined)
+    if (!configId || configId === current.draft.configId) return
+    current.draft.configId = configId
+    current.baselineDraft.configId = configId
+    current.baseline = templateDraftFingerprint(current.baselineDraft)
   }
 
   async function refreshConfigs() {
     await catalog.loadConfigs(true)
-    selectDraftConfig(entry.value)
+    const current = entry.value
+    const selected = business.value
+    if (selected && current?.businessConfigId === '' && configs.value.length) {
+      await loadBusiness(selected, channelId.value)
+    } else {
+      selectDraftConfig(current)
+    }
+  }
+
+  /** A new binding invalidates only previously unbound, untouched drafts for its channel. */
+  function refreshUnboundTemplates(id: string) {
+    if (channelId.value === id) ++detailRevision
+    for (const [key, item] of drafts) {
+      if (item.businessIdentity && !item.existing && !entryDirty(item)
+        && `${item.draft.type}:${item.draft.provider}` === id) drafts.delete(key)
+    }
+    templateListStates.delete(id)
+    templateListRequests.delete(id)
   }
 
   /** Cache variables by actual topic identity; a rejected request is never an empty successful schema. */
@@ -156,11 +173,10 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
 
   /** A baseline is a value snapshot, so cancelling preserves a real template or its unsaved prototype. */
   function draftEntry(value: TemplateDraft, existing: boolean, rest: Partial<TemplateDraftEntry> = {}): TemplateDraftEntry {
-    const enabled = rest.businessIdentity ? (typeof rest.channel?.state === 'string' ? rest.channel.state : rest.channel?.state?.value) !== 'disabled' : undefined
-    return { draft: value, baseline: templateDraftFingerprint(value), baselineDraft: cloneNotificationValue(value), existing, enabled, baselineEnabled: enabled, ...rest }
+    return { draft: value, baseline: templateDraftFingerprint(value), baselineDraft: cloneNotificationValue(value), existing, ...rest }
   }
 
-  /** Query the one backend channel before applying a prototype for a verified absence of stored content. */
+  /** 凭证也是业务模板的选择身份，每个实例拥有独立草稿和保存基线。 */
   async function loadBusiness(selected: NoticeChannelConfig, id: string, requestedConfigId?: string) {
     const revision = ++detailRevision
     ++listRevision
@@ -177,10 +193,24 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
       await loadCatalog()
       if (revision !== detailRevision || !access.query.value) return
       const channel = catalog.requireChannel(id)
-      void loadTemplates(id)
-      await catalog.loadMetadata(channel)
+      const keyed = usesBusinessChannelKey(id)
+      const listRequest = loadTemplates(id)
+      await Promise.all([catalog.loadMetadata(channel), keyed ? listRequest : undefined])
       if (revision !== detailRevision || !access.query.value) return
-      const key = businessDraftKey(resolved, id)
+      const records = templateLists.get(id) ?? []
+      let configId = keyed ? '' : undefined
+      // 配置列表成功返回且当前服务商为空时，只预览默认模板，避免查询历史绑定。
+      if (keyed && configState.value !== 'empty') {
+        const knownConfigIds = businessChannelBindings(resolved, channel)
+          .map(binding => bindingConfigId(binding, records) || businessChannelKey(binding))
+        if (requestedConfigId && !knownConfigIds.includes(requestedConfigId) && !configs.value.some(config => config.id === requestedConfigId)) {
+          detailState.value = 'unavailable'
+          return
+        }
+        configId = requestedConfigId || knownConfigIds.find(candidate => configs.value.some(config => config.id === candidate))
+          || configs.value[0]?.id || knownConfigIds.find(Boolean) || ''
+      }
+      const key = businessDraftKey(resolved, id, configId)
       activeKey.value = key
       const cached = drafts.get(key)
       if (cached) {
@@ -188,18 +218,21 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
         detailState.value = 'ready'
         return
       }
-      const [item, fields] = await Promise.all([
-        resolved.id ? api.getBusinessTemplate(resolved.id, channelProviderFor(channel)) : Promise.resolve(undefined),
+      const [stored, fields] = await Promise.all([
+        keyed ? loadBusinessTemplateForConfig(api, resolved, channel, configId || '', records)
+          : (resolved.id ? api.getBusinessTemplate(resolved.id, channelProviderFor(channel)) : Promise.resolve(undefined))
+            .then(item => readBusinessTemplate(resolved, channel, item)),
         loadBusinessVariables(resolved),
       ])
       if (revision !== detailRevision || !access.query.value) return
-      const stored = readBusinessTemplate(resolved, channel, item)
-      const prototype = createPrototypeTemplate(resolved, channel, fields)
+      const prototype = createPrototypeTemplate(resolved, channel, fields, translate)
       const value = stored.template ? createTemplateDraft(stored.template)
         : prototype ? createTemplateDraft(prototype) : newTemplateDraft(channel)
       if (!stored.template && !value.name) value.name = resolved.name || channel.name || channel.type
+      if (configId !== undefined) value.configId = configId
       const next = draftEntry(value, Boolean(stored.template), {
-        businessIdentity: businessIdentity(resolved), channel: cloneNotificationValue(stored.channel || {}), prototype,
+        businessIdentity: businessIdentity(resolved), businessConfigId: configId,
+        channel: stored.channel && cloneNotificationValue(stored.channel), prototype,
       })
       selectDraftConfig(next, requestedConfigId)
       drafts.set(key, next)
@@ -261,7 +294,7 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
     if (!channel || !access.add.value) return
     ++detailRevision
     business.value = undefined
-    const key = `new:${channel.id}`
+    const key = channel.multipleConfigurations && configId ? `new:${channel.id}:${configId}` : `new:${channel.id}`
     if (!drafts.has(key)) drafts.set(key, draftEntry(newTemplateDraft(channel, configId), false))
     activeKey.value = key
     detailState.value = 'ready'
@@ -285,7 +318,7 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
       item.businessIdentity = nextIdentity
       if (item.channel) item.channel.providerId = updated.id
       if (previousIdentity !== nextIdentity) {
-        const nextKey = businessDraftKey(updated, `${item.draft.type}:${item.draft.provider}`)
+        const nextKey = businessDraftKey(updated, `${item.draft.type}:${item.draft.provider}`, item.businessConfigId)
         drafts.set(nextKey, item); drafts.delete(key)
         if (activeKey.value === key) activeKey.value = nextKey
       }
@@ -296,91 +329,119 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
   }
 
   /** Apply only a verified successful response; preserve text entered while the request was pending. */
-  function applySavedBusiness(current: TemplateDraftEntry, item: NoticeChannelTemplateItem, submitted: string,
-    selected = business.value, channel = currentChannel.value, submittedEnabled = current.enabled) {
-    if (!selected || !channel) throw new NotificationRequestError('error', item)
-    const stored = readBusinessTemplate(selected, channel, item)
-    if (!stored.template) throw new NotificationRequestError('error', item)
-    const savedDraft = createTemplateDraft(stored.template)
+  function applySavedBusiness(current: TemplateDraftEntry, item: NoticeChannelTemplateItem, stored: NotificationTemplate,
+    submitted: string, channelId: string) {
+    const savedDraft = createTemplateDraft(stored)
     if (templateDraftFingerprint(current.draft) === submitted) current.draft = savedDraft
     else current.draft.id = savedDraft.id
     current.baselineDraft = cloneNotificationValue(savedDraft)
     current.baseline = templateDraftFingerprint(savedDraft)
     current.existing = true
-    current.baselineEnabled = (typeof item.channel.state === 'string' ? item.channel.state : item.channel.state?.value) !== 'disabled'
-    if (current.enabled === submittedEnabled) current.enabled = current.baselineEnabled
     current.channel = cloneNotificationValue(item.channel)
     ++listEpoch
     templateListRequests.clear()
     // Upsert into the channel-wide directory snapshot; do not hide other business templates after saving one row.
     for (const [id, records] of templateLists) {
-      const next = records.filter(value => value.id !== stored.template?.id)
-      if (id === channel.id) next.push(stored.template)
+      const next = records.filter(value => value.id !== stored.id)
+      if (id === channelId) next.push(stored)
       templateLists.set(id, next)
       templateListStates.set(id, next.length ? 'ready' : 'empty')
     }
-    if (!templateLists.has(channel.id)) templateLists.set(channel.id, [stored.template])
-    templateListStates.set(channel.id, 'ready')
-    if (channelId.value === channel.id) {
-      templates.value = templateLists.get(channel.id) || []
+    if (!templateLists.has(channelId)) templateLists.set(channelId, [stored])
+    templateListStates.set(channelId, 'ready')
+    if (currentChannel.value?.id === channelId) {
+      templates.value = templateLists.get(channelId) || []
       listState.value = templates.value.length ? 'ready' : 'empty'
     }
-    // Saving another vendor replaces the same backend channelProvider; retained drafts must follow the new channel settings.
+    if (usesBusinessChannelKey(channelId)) return
+    // 其他类型沿用默认单通道模型，同类型的旧草稿需同步实际绑定信息。
     for (const other of drafts.values()) {
-      if (other === current || other.businessIdentity !== current.businessIdentity || other.draft.type !== channel.type) continue
+      if (other === current || other.businessIdentity !== current.businessIdentity || other.draft.type !== stored.type) continue
       other.channel = cloneNotificationValue(item.channel)
-      if (other.enabled === other.baselineEnabled) other.enabled = current.baselineEnabled
-      other.baselineEnabled = current.baselineEnabled
       other.existing = false
       other.draft.id = ''; other.baselineDraft.id = ''
       other.baseline = templateDraftFingerprint(other.baselineDraft)
     }
   }
 
-  /** Existing topics use the single-channel transaction; first save creates one explicitly disabled topic, without enable. */
-  async function saveBusiness(current: TemplateDraftEntry, payload: ReturnType<typeof buildTemplatePayload>, fingerprint: string) {
+  /** First save includes the supported built-in channel alongside the edited template. */
+  async function saveBusiness(current: TemplateDraftEntry, payload: ReturnType<typeof buildTemplatePayload>, fingerprint: string,
+    insideMail?: NoticeChannelConfig, recipients?: WorkRecipients) {
     const selected = business.value
     const channel = currentChannel.value
     if (!selected?.provider || !channel) throw new NotificationRequestError('error')
-    const item = buildBusinessTemplateItem(selected, channel, current, payload)
-    const submittedEnabled = current.enabled
+    const base = buildBusinessTemplateItem(selected, channel, current, payload)
+    const item = recipients && isWorkChannel(channel.id) ? applyWorkRecipients(base, channel.id, recipients) : base
+    let saved: NoticeChannelTemplateItem
+    let updated: NoticeChannelConfig
     if (selected.id) {
-      const saved = await api.saveBusinessTemplate(selected.id, channelProviderFor(channel), item)
-      if (!readBusinessTemplate(selected, channel, saved).template) throw new NotificationRequestError('error', saved)
-      const updated = mergeSavedBusiness(selected, saved.channel)
-      resetBusinessIdentity(updated, selected)
-      applySavedBusiness(current, saved, fingerprint, updated, channel, submittedEnabled)
+      saved = await api.saveBusinessTemplate(selected.id, channelProviderFor(channel), item)
+      updated = mergeSavedBusiness(selected, saved.channel)
     } else {
       const response = await api.saveBusinessTemplates(selected.provider, {
-        provider: { ...cloneNotificationValue(selected), id: undefined, channels: undefined, state: 'disabled' }, channels: [item],
+        provider: { ...cloneNotificationValue(selected), id: undefined, channels: undefined, state: 'enabled' },
+        channels: insideMail ? [item, { channel: insideMail }] : [item],
       })
-      const saved = response.channels.find(value => value.channel.channelProvider === channelProviderFor(channel))
-      if (!response.provider?.id || !saved?.template) throw new NotificationRequestError('error', response)
-      const updated = mergeSavedBusiness(selected, saved.channel, response.provider)
-      if (!readBusinessTemplate(updated, channel, saved).template) throw new NotificationRequestError('error', response)
-      resetBusinessIdentity(updated, selected)
-      applySavedBusiness(current, saved, fingerprint, updated, channel, submittedEnabled)
+      const matched = response.channels.find(value => value.channel.channelProvider === channelProviderFor(channel)
+        && businessChannelKey(value.channel) === businessChannelKey(item.channel))
+      if (!response.provider?.id || !matched?.template) throw new NotificationRequestError('error', response)
+      saved = matched
+      updated = response.channels.reduce<NoticeChannelConfig>(
+        (business, { channel }) => mergeSavedBusiness(business, channel),
+        { ...cloneNotificationValue(selected), ...response.provider, channels: selected.channels },
+      )
     }
+    const stored = readSavedBusinessTemplate(updated, channel, item, saved)
+    if (selected.id && item.channel.id && item.channel.state === undefined) {
+      // 旧保存接口的响应可能带实体默认值。详情才反映省略 state 后保留的数据库状态。
+      const confirmed = await readBusinessChannelBinding(api, selected.id, saved.channel, stored.id, stored.configId)
+      saved.channel = { ...saved.channel, state: confirmed.state }
+      updated = mergeSavedBusiness(updated, saved.channel)
+    }
+    resetBusinessIdentity(updated, selected)
+    applySavedBusiness(current, saved, stored, fingerprint, channel.id)
   }
 
   /** Failed writes retain the original draft; no automatic retry can duplicate an uncertain first topic creation. */
   async function saveTemplate(): Promise<boolean> {
     const current = entry.value
     if (!current || saving.value || !canSave.value) return false
-    const payload = buildTemplatePayload(current.draft, channels.value)
-    const fingerprint = templateDraftFingerprint(current.draft)
+    const submitted = cloneNotificationValue(current.draft)
+    const payload = buildTemplatePayload(submitted, channels.value, { baseline: current.baselineDraft, available: availableVariables.value })
+    const fingerprint = templateDraftFingerprint(submitted)
     const firstBusiness = business.value && !business.value.id ? businessIdentity(business.value) : undefined
     const key = activeKey.value
     const revision = detailRevision
     saving.value = true
     saveState.value = 'loading'
+    let writing = false
     try {
-      if (business.value) await saveBusiness(current, payload, fingerprint)
+      const insideMail = firstBusiness ? await api.queryInsideMailChannel() : undefined
+      const id = `${payload.type}:${payload.provider}`
+      let recipients: WorkRecipients | undefined
+      if (isWorkChannel(id) && payload.configId) {
+        const config = await api.getConfig(payload.configId)
+        assertWorkConfig(config, payload.configId, id)
+        recipients = readWorkRecipients(config.configuration)
+        if (recipients || current.baselineDraft.configId && current.baselineDraft.configId !== payload.configId) {
+          payload.template = workRecipientContent(id, payload.template, recipients ?? emptyWorkRecipients())
+        }
+      }
+      if ((firstBusiness || isWorkChannel(id)) && (revision !== detailRevision || !canSave.value || current.draft.configId !== payload.configId)) {
+        if (revision === detailRevision) saveState.value = 'idle'
+        return false
+      }
+      writing = true
+      if (business.value) await saveBusiness(current, payload, fingerprint, insideMail, recipients)
       else {
         if (current.existing && payload.id) await api.updateTemplate({ ...payload, id: payload.id })
         else await api.createTemplate(payload)
-        current.baseline = fingerprint
-        current.baselineDraft = cloneNotificationValue(current.draft)
+        // 保存时补齐的变量声明也进入独立模板的基线，再次编辑直接回显本次保存的格式。
+        const stored = isWorkChannel(id) ? createTemplateDraft({ ...payload, id: payload.id || '' })
+          : { ...submitted, variables: payload.variableDefinitions ?? [] }
+        if (templateDraftFingerprint(current.draft) === fingerprint) current.draft = stored
+        current.baseline = templateDraftFingerprint(stored)
+        current.baselineDraft = cloneNotificationValue(stored)
         if (payload.id) current.existing = true
         else if (activeKey.value === key) { drafts.delete(key); activeKey.value = ''; detailState.value = 'idle' }
         if (currentChannel.value) await loadTemplates(currentChannel.value.id, true)
@@ -388,7 +449,7 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
       if (revision === detailRevision) saveState.value = 'ready'
       return true
     } catch (error) {
-      if (firstBusiness && !hasDefiniteSaveRejection(error)) uncertainBusinesses.add(firstBusiness)
+      if (firstBusiness && writing && !hasDefiniteSaveRejection(error)) uncertainBusinesses.add(firstBusiness)
       if (revision === detailRevision) saveState.value = classifyNotificationFailure(error)
       return false
     }
@@ -401,7 +462,7 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
     const selected = business.value
     const channel = currentChannel.value
     if (!current || !selected || !channel || !canRestoreDefault.value) return
-    const prototype = createPrototypeTemplate(selected, channel, variables.get(businessIdentity(selected)) || [])
+    const prototype = createPrototypeTemplate(selected, channel, variables.get(businessIdentity(selected)) || [], translate)
     if (!prototype) return
     current.prototype = prototype
     current.draft = restoreBusinessDefaultDraft(current.draft, prototype)
@@ -419,7 +480,7 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
       if (record.id !== id || notificationEnumValue(record.type) !== channel?.type || notificationEnumValue(record.provider) !== channel?.provider) {
         throw new NotificationRequestError('error', record)
       }
-      current.draft = createTemplateDraft({ ...record, id: current.draft.id })
+      current.draft = createTemplateDraft({ ...record, id: current.draft.id, configId: current.businessConfigId ?? record.configId })
       saveState.value = 'idle'
     } catch (error) { if (revision === detailRevision) saveState.value = classifyNotificationFailure(error) }
   }
@@ -428,10 +489,7 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
   async function discardDraft() {
     const current = entry.value
     if (!current) return
-    if (business.value || current.existing) {
-      current.draft = cloneNotificationValue(current.baselineDraft)
-      current.enabled = current.baselineEnabled
-    }
+    if (business.value || current.existing) current.draft = cloneNotificationValue(current.baselineDraft)
     else { drafts.delete(activeKey.value); activeKey.value = ''; detailState.value = 'idle' }
   }
 
@@ -451,8 +509,8 @@ export function useTemplateWorkspace(access: WorkspaceAccess, api: MessageNotifi
   if (getCurrentScope()) onScopeDispose(() => { ++listRevision; ++detailRevision; ++listEpoch; ++variableRevision; catalog.clear(); variables.clear(); variablePools.clear(); variablesRequests.clear() })
 
   return { channelId, currentChannel, channels, catalogState, metadata, metadataState, business, templates,
-    configs, listState, configState, channelConfigurationStates, detailState, saveState, activeKey, draft, dirty, hasDirtyDrafts, saving,
+    configs, configurationsByChannel, listState, configState, channelConfigurationStates, detailState, saveState, activeKey, draft, dirty, hasDirtyDrafts, saving,
     canSave, entry, isDefault, hasContent, availableVariables, canRestoreDefault, saveOutcomeUnknown, loadCatalog, reloadCatalog, loadBusiness, loadChannel,
-    selectTemplate, refreshConfigs, createTemplate, saveTemplate, discardDraft, discardBusinessDrafts,
-    restoreDefault, resetBusinessIdentity, channelEnabled, importTemplate }
+    selectTemplate, refreshConfigs, refreshUnboundTemplates, createTemplate, saveTemplate, discardDraft, discardBusinessDrafts,
+    restoreDefault, resetBusinessIdentity, importTemplate }
 }

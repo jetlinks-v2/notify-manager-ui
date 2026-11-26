@@ -2,9 +2,9 @@ import type { NoticeChannelConfig } from '@notify-manager-ui/api/notice-center'
 import {
   extractVariableIds,
 } from '../../../../notice/template/hooks/noticeTemplateFormModel'
-import { getRecommendedVariables } from '../../../../notice/template/hooks/noticeTemplateModel'
+import { filterUnsupportedRecommendedVariables, getRecommendedVariables, mergeRecommendedVariables } from '../../../../notice/template/hooks/noticeTemplateModel'
 import { cloneNotificationValue, type NotificationChannel, type NotificationObject, type NotificationTemplate, type NotificationVariable } from '../../shared'
-import { alarmPreviewValues, formatPreviewValue } from '../../../../notice/template/hooks/noticeAlarmPreview'
+import { alarmPreviewValues, defaultTemplateDateFormat, formatPreviewValue } from '../../../../notice/template/hooks/noticeAlarmPreview'
 
 /**
  * 通知默认模板的唯一维护入口：默认文案、业务正文、预览样例与真实渠道字段适配。
@@ -27,7 +27,7 @@ export const prototypeDefaultMessages = {
   recovered: '{device} 已恢复正常',
   alarmName: '告警名称：{value}',
   device: '设备：{value}',
-  channel: '通道：{value}',
+  sourceName: '来源：{value}',
   value: '告警值：{value}',
   currentValue: '当前值：{value}',
   alarmTime: '告警时间：{value}',
@@ -72,7 +72,7 @@ export const prototypeBusinessNames = {
 } as const
 
 export type PrototypeBusiness = keyof typeof prototypeBusinessNames
-export type PrototypeTokens = Partial<Record<'name' | 'level' | 'device' | 'deviceId' | 'product' | 'value' | 'time' | 'relieveTime' | 'channel' | 'scene' | 'trigger' | 'title' | 'summary' | 'kind', string>>
+export type PrototypeTokens = Partial<Record<'name' | 'level' | 'device' | 'deviceId' | 'product' | 'value' | 'time' | 'relieveTime' | 'sourceName' | 'scene' | 'trigger' | 'title' | 'summary' | 'kind', string>>
 
 export interface PrototypeContent {
   title: string
@@ -124,7 +124,7 @@ export function buildPrototypeContent(business: PrototypeBusiness, token: Protot
   const relieve = business === 'alarm-device-relieve'
   const device = business === 'alarm-device' || relieve
   const title = text(relieve ? 'relieveTitle' : 'alarmTitle', { level: token.level, name: token.name })
-  const target = device ? token.device : token.channel
+  const target = device ? token.device : token.sourceName
   const subject = text(relieve ? 'relieveSubject' : 'alarmSubject', {
     level: token.level, name: token.name, target: target ? ` - ${target}` : '',
   })
@@ -132,12 +132,12 @@ export function buildPrototypeContent(business: PrototypeBusiness, token: Protot
   const intro = text(introKey, { level: token.level })
   const details = lines(
     field('alarmName', token.name),
-    field(device ? 'device' : 'channel', target ? target + (device && token.product ? `（${token.product}）` : '') : undefined),
+    field(device ? 'device' : 'sourceName', target ? target + (device && token.product ? `（${token.product}）` : '') : undefined),
     !relieve && field('value', token.value),
     field('alarmTime', token.time), relieve && field('relieveTime', token.relieveTime),
   )
   const recovered = relieve && token.device ? text('recovered', { device: token.device }) : ''
-  const body = lines(recovered || intro, !relieve && device && field('device', token.device), !device && field('channel', token.channel), !relieve && field('currentValue', token.value),
+  const body = lines(recovered || intro, !relieve && device && field('device', token.device), !device && field('sourceName', token.sourceName), !relieve && field('currentValue', token.value),
     field(relieve ? 'relieveTime' : 'alarmTime', relieve ? token.relieveTime : token.time))
   const smsKey = relieve ? 'relieveSms' : device ? 'alarmSms' : business === 'aiComplianceAlarm' ? 'complianceSms' : 'securitySms'
   const voiceKey = relieve ? 'relieveVoice' : device ? 'alarmVoice' : business === 'aiComplianceAlarm' ? 'complianceVoice' : 'securityVoice'
@@ -148,7 +148,7 @@ export function buildPrototypeContent(business: PrototypeBusiness, token: Protot
     webhook: presentFields({
       type: kind, name: token.name, level: token.level,
       ...(device && Object.keys(deviceFields).length ? { device: deviceFields } : {}),
-      ...(!device ? { channel: token.channel } : {}),
+      ...(!device ? { channel: token.sourceName } : {}),
       ...(relieve ? { alarmTime: token.time, recoverTime: token.relieveTime } : { value: token.value, time: token.time }),
     }),
   }
@@ -156,6 +156,9 @@ export function buildPrototypeContent(business: PrototypeBusiness, token: Protot
 
 const sampleMessages: Record<string, string> = {
   'NoticeCenter.template.sample.device': '温度设备 A',
+  'NoticeCenter.template.sample.type.device': '设备',
+  'NoticeCenter.template.sample.type.aiTaskMediaTarget': 'AI场景告警',
+  'NoticeCenter.template.sample.type.mediaChannel': '视频通道',
   'NoticeCenter.template.sample.product': '环境监测产品',
   'NoticeCenter.template.sample.property': '温度',
   'NoticeCenter.template.sample.alarm': '温度过高',
@@ -171,21 +174,40 @@ function sampleText(key: string, params: Record<string, unknown> = {}): string {
 }
 
 /** 样例只交给预览渲染，永不进入默认模板、变量 defaultValue 或保存 payload。 */
-export function prototypePreviewExamples(business?: NoticeChannelConfig): Record<string, string> {
+export function prototypePreviewExamples(business?: NoticeChannelConfig, translate?: PrototypeTranslate): Record<string, string> {
   const code = business?.provider
+  const typeText = (value: 'device' | 'aiTaskMediaTarget' | 'mediaChannel') => {
+    const key = `NoticeCenter.template.sample.type.${value}`
+    const translated = translate?.(key)
+    return translated && translated !== key ? translated : sampleText(key)
+  }
   const values = alarmPreviewValues(sampleText, code === 'alarm-device-relieve' ? 'relieve' : 'trigger')
   let selected: Record<string, unknown>
-  if (code === 'alarm-device' || code === 'alarm-device-relieve') selected = values
-  else if (code === 'aiComplianceAlarm' || code === 'aiSecurityAlarm') {
+  if (code === 'alarm-device' || code === 'alarm-device-relieve') {
+    const deviceType = typeText('device')
+    selected = { ...values, 'detail.targetType': deviceType, 'detail.sourceType': deviceType }
+  } else if (code === 'aiComplianceAlarm' || code === 'aiSecurityAlarm') {
     const security = code === 'aiSecurityAlarm'
+    const alarmName = security ? '明火识别' : '收银台离岗'
     selected = {
-      message: security ? 'AI 安全告警：明火识别' : 'AI 合规告警：收银台离岗', notifyTime: values.notifyTime,
-      'detail.alarmConfigName': security ? '明火识别' : '收银台离岗', 'detail.level': 4, 'detail.alarmTime': values['detail.alarmTime'],
-      ...(!security ? { 'detail.mediaChannelName': '收银台 · 通道 03' } : {}),
+      message: `AI ${prototypeBusinessNames[code]}：${alarmName}`,
+      notifyTime: values.notifyTime,
+      'detail.targetType': typeText('aiTaskMediaTarget'),
+      'detail.alarmConfigName': alarmName,
+      'detail.targetName': security ? '仓库入口' : '收银台',
+      'detail.level': values['detail.level'],
+      'detail.alarmTime': values['detail.alarmTime'],
+      'detail.sourceType': typeText('mediaChannel'),
+      'detail.sourceName': security ? '仓库入口 · 通道 01' : '收银台 · 通道 03',
+      'detail.targetId': security ? 'target-001' : 'target-003',
+      'detail.sourceId': security ? 'media-channel-001' : 'media-channel-003',
+      'detail.spaceId': security ? 'space-001' : 'space-003',
+      'detail.spaceName': security ? '仓储区' : '收银区',
+      'detail.mediaChannelId': security ? '01' : '03',
     }
   } else if (code === 'scene') selected = {
-    message: '场景 闭店后有人进入 已执行', notifyTime: values.notifyTime,
-    'detail.sceneName': '闭店后有人进入', 'detail.triggerType': '自动',
+    message: '场景 闭店后有人进入 已触发', notifyTime: values.notifyTime,
+    'detail.sceneId': 'scene-001', 'detail.sceneName': '闭店后有人进入', 'detail.triggerType': '设备触发',
   }
   else if (code === 'SystemBulletin') selected = {
     message: '平台升级期间，设备接入、数据上报与告警不中断。', notifyTime: values.notifyTime,
@@ -193,7 +215,7 @@ export function prototypePreviewExamples(business?: NoticeChannelConfig): Record
   }
   else selected = { message: '通知正文示例', notifyTime: values.notifyTime }
   return Object.fromEntries(Object.entries(selected).filter(([, value]) => value !== undefined).map(([id, value]) => [
-    id, formatPreviewValue(value, /(?:^notifyTime$|\.(?:alarmTime|relieveTime)$)/.test(id) ? { id, type: 'date', format: 'yyyy-MM-dd HH:mm:ss' } : undefined),
+    id, formatPreviewValue(value, /(?:^notifyTime$|\.(?:alarmTime|relieveTime)$)/.test(id) ? { id, type: 'date' } : undefined),
   ]))
 }
 
@@ -209,12 +231,26 @@ const channels: Record<string, string> = {
 
 const variableNames: Record<string, string> = {
   message: '通知正文', notifyTime: '发送时间',
+  'detail.targetType': '告警类型', 'detail.sourceType': '告警源类型',
   'detail.alarmConfigName': '告警名称', 'detail.level': '告警级别', 'detail.levelText': '级别名称',
   'detail.targetName': '设备名称', 'detail.targetId': '设备 ID', 'detail.productName': '产品名称',
+  'detail.productId': '产品 ID', 'detail.property': '属性标识', 'detail.propertyName': '属性名称',
+  'detail.event': '事件标识', 'detail.eventText': '事件名称',
   'detail.propertyValue': '属性原始值', 'detail.propertyValueText': '属性显示值', 'detail.propertyUnit': '属性单位',
-  'detail.alarmTime': '告警时间', 'detail.relieveTime': '解除时间', 'detail.mediaChannelName': '通道名称',
+  'detail.alarmTime': '告警时间', 'detail.relieveTime': '解除时间', 'detail.sourceName': '来源名称',
   'detail.sceneName': '场景名称', 'detail.triggerType': '触发方式',
   'detail.title': '公告标题', 'detail.summary': '公告摘要', 'detail.type': '公告类型',
+}
+
+const aiAlarmVariableNames: Record<string, string> = {
+  ...variableNames,
+  'detail.targetName': '告警目标名称',
+  'detail.targetId': '告警目标 ID',
+  'detail.sourceName': '告警源名称',
+  'detail.sourceId': '告警源 ID',
+  'detail.spaceId': '空间 ID',
+  'detail.spaceName': '空间名称',
+  'detail.mediaChannelId': '视频通道 ID',
 }
 
 function businessCode(business: NoticeChannelConfig): PrototypeBusiness | undefined {
@@ -227,27 +263,42 @@ export function hasPrototypeTemplate(business: NoticeChannelConfig, channel: Not
   return Boolean(businessCode(business) && Object.hasOwn(channels, `${channel.type}:${channel.provider}`))
 }
 
+/** Provider 的输入格式（含 date 默认的 timestamp）不决定模板的默认输出。 */
+function businessVariableDefaults(recommended: NotificationVariable[], variables: NotificationVariable[]): NotificationVariable[] {
+  const merged: NotificationVariable[] = mergeRecommendedVariables(recommended, variables)
+  return merged.map(variable => {
+    if (variable.type !== 'date') return variable
+    const { format, ...definition } = variable
+    return { ...definition, expands: { ...definition.expands, format: defaultTemplateDateFormat } }
+  })
+}
+
 function availableVariables(code: PrototypeBusiness, variables: NotificationVariable[], translate?: PrototypeTranslate): Map<string, NotificationVariable> {
   const recommended = getRecommendedVariables(code, key => translate?.(key) || key)
   const entries = new Map<string, NotificationVariable>()
+  const names = code === 'aiComplianceAlarm' || code === 'aiSecurityAlarm' ? aiAlarmVariableNames : variableNames
   // 未持久化的主题无法调用变量接口，沿用已核实的推荐字段，不依赖先启用业务。
   for (const variable of recommended) {
     entries.set(variable.id, {
       ...variable,
-      name: variable.name && variable.name !== variable.i18nName ? variable.name : variableNames[variable.id] || variable.id,
+      name: variable.name && variable.name !== variable.i18nName ? variable.name : names[variable.id] || variable.id,
     })
   }
   if (code === 'SystemBulletin') {
     for (const id of ['title', 'summary', 'type']) entries.set(`detail.${id}`, { id: `detail.${id}`, name: variableNames[`detail.${id}`], type: 'string' })
   }
-  for (const variable of variables) entries.set(variable.id, { ...entries.get(variable.id), ...cloneNotificationValue(variable) })
-  return entries
+  // Provider 声明的是 detail 内字段；复用统一归一化，避免出现同名的有前缀/无前缀变量。
+  return new Map(filterUnsupportedRecommendedVariables(code,
+    businessVariableDefaults([...entries.values()], variables),
+  ).map(variable => [variable.id, variable]))
 }
 
-/** 未持久化的已知业务复用确证推荐字段；未知业务只展示后端声明，不扩展默认匹配。 */
+/** 原型外的业务也使用通用时间及已知业务时间元数据。 */
 export function prototypeAvailableVariables(business: NoticeChannelConfig, variables: NotificationVariable[], translate?: PrototypeTranslate): NotificationVariable[] {
   const code = businessCode(business)
-  return code ? [...availableVariables(code, variables, translate).values()] : cloneNotificationValue(variables)
+  if (code) return [...availableVariables(code, variables, translate).values()]
+  const recommendedDates = getRecommendedVariables(business.provider, translate).filter(variable => variable.type === 'date')
+  return businessVariableDefaults(recommendedDates, variables)
 }
 
 function mappedTokens(code: PrototypeBusiness, variables: Map<string, NotificationVariable>): PrototypeTokens {
@@ -258,7 +309,7 @@ function mappedTokens(code: PrototypeBusiness, variables: Map<string, Notificati
   if (code === 'scene') return { scene: token('detail.sceneName'), trigger: token('detail.triggerType') }
   if (code === 'SystemBulletin') return { title: token('detail.title'), summary: token('detail.summary'), kind: token('detail.type') }
   const common: PrototypeTokens = { name: token('detail.alarmConfigName'), level: token('detail.level'), time: token('detail.alarmTime') }
-  if (code === 'aiComplianceAlarm') return { ...common, channel: token('detail.mediaChannelName') }
+  if (code === 'aiComplianceAlarm') return { ...common, sourceName: token('detail.sourceName') }
   // 安全告警复判不能稳定提供通道、空间字段，不因元数据残留而重新引入。
   if (code === 'aiSecurityAlarm') return common
   return {

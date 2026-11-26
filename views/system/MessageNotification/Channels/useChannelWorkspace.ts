@@ -2,13 +2,14 @@ import { computed, reactive, ref, shallowRef, type Ref } from 'vue'
 import { randomString } from '@jetlinks-web/utils'
 import { messageNotificationApi, type MessageNotificationApi } from '../../../../api/notice/messageNotification'
 import {
-  classifyNotificationFailure, cloneNotificationValue, findNotificationChannel, notificationChannels,
+  classifyNotificationFailure, cloneNotificationValue, dingTalkRobotChannelId, findNotificationChannel, notificationChannels,
   publishNotificationConfigurationChange, resolveNotificationChannel, selectNotificationConfig, withNotificationChannel,
   type NotificationFailureKind, type NotificationLoadState, type NotificationNavigation, type NotifierConfig, type NotifierConfigPayload, type NotificationChannel,
 } from '../shared'
 import { channelConfigPayload, createChannelConfigDraft, validateChannelDraft, type ChannelValidationIssue } from './channelSchema'
 import { channelDefaults, type ChannelDefinition } from './configuration/channelMetadata'
 import { initialEmailConfiguration } from './configuration/emailSettings'
+import { deleteChannelConfiguration } from './configuration/deleteChannelConfiguration'
 
 export interface ChannelPermissions {
   query: Ref<boolean>
@@ -36,8 +37,9 @@ export interface ChannelFieldChange { key: string; value: unknown; topLevel?: bo
 interface ChannelWorkspaceOptions {
   permissions: ChannelPermissions
   api?: MessageNotificationApi
-  navigate?: (navigation: NotificationNavigation) => void
+  navigate?: (navigation: NotificationNavigation) => void | Promise<unknown>
   blocked?: Ref<boolean>
+  canDeleteTemplates?: Ref<boolean>
   channels?: Ref<readonly NotificationChannel[]>
   loadConfigs?: (force?: boolean) => Promise<NotifierConfig[]>
   loadDefinition?: (channel: NotificationChannel) => Promise<ChannelDefinition>
@@ -57,17 +59,21 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
   const definition = shallowRef<ChannelDefinition>()
   const drafts = reactive(new Map<string, ChannelDraftEntry>())
   const remembered = new Map<string, { id: string } | { isNew: true }>()
+  const removedBindingsByConfig = new Map<string, Set<string>>()
   let listVersion = 0
   let detailVersion = 0
   const availableChannels = computed(() => options.channels?.value ?? notificationChannels)
   const channel = computed(() => findNotificationChannel(channelId.value, availableChannels.value))
   const multipleConfigurations = computed(() => !!channel.value?.multipleConfigurations)
+  const canCleanTemplates = computed(() => !!options.canDeleteTemplates?.value
+    && (channelId.value === dingTalkRobotChannelId || channelId.value === 'webhook:http'))
   const entry = computed(() => drafts.get(activeKey.value))
   const selectedConfigId = ref<string>()
   const dirty = computed(() => !!entry.value && JSON.stringify(entry.value.draft) !== entry.value.snapshot)
   const hasUnsavedChanges = computed(() => [...drafts.values()].some(item => JSON.stringify(item.draft) !== item.snapshot))
   const canEdit = computed(() => !!options.permissions.query.value && !!entry.value && (entry.value.isNew ? options.permissions.add.value : options.permissions.update.value))
-  const editing = computed(() => !!entry.value && (entry.value.isNew || !!entry.value.editing))
+  // 单配置渠道直接显示表单，多配置渠道通过弹窗显式编辑。
+  const editing = computed(() => !!entry.value && (!multipleConfigurations.value || entry.value.isNew || !!entry.value.editing))
 
   /** Editing belongs to the cached configuration, so channel switches preserve its draft and mode. */
   function startEditing() {
@@ -81,9 +87,30 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
     entry.value.editing = false
   }
 
+  /** A dismissed dialog discards only its own draft, including after navigation changes the active entry. */
+  function discardConfig(key = activeKey.value) {
+    const current = drafts.get(key)
+    if (!current || busy.value || options.blocked?.value) return
+    if (!current.isNew) {
+      current.draft = JSON.parse(current.snapshot) as NotifierConfigPayload
+      current.issues = []
+      current.fieldFailures = {}
+      current.editing = false
+      return
+    }
+    drafts.delete(key)
+    remembered.delete(key.split('\0')[0])
+    if (activeKey.value !== key) return
+    ++detailVersion
+    activeKey.value = ''
+    selectedConfigId.value = undefined
+    detailState.value = 'idle'
+    syncNavigation()
+  }
+
   /** Keep query state shareable while excluding ephemeral draft IDs and credentials. */
   function syncNavigation() {
-    options.navigate?.({ channel: channelId.value, ...(selectedConfigId.value ? { configId: selectedConfigId.value } : {}) })
+    return options.navigate?.({ channel: channelId.value, ...(selectedConfigId.value ? { configId: selectedConfigId.value } : {}) })
   }
 
   /** Resolve by explicit ID and validate its provider before exposing it in this channel's editor. */
@@ -93,9 +120,9 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
     const version = ++detailVersion
     activeKey.value = selected ? `${channelId.value}\0record:${selected}` : ''
     selectedConfigId.value = selected
-    if (!selected) { detailState.value = 'idle'; syncNavigation(); return }
+    if (!selected) { detailState.value = 'idle'; await syncNavigation(); return }
     remembered.set(channelId.value, { id: selected })
-    if (drafts.has(activeKey.value)) { detailState.value = 'ready'; syncNavigation(); return }
+    if (drafts.has(activeKey.value)) { detailState.value = 'ready'; await syncNavigation(); return }
     detailState.value = 'loading'
     const expectedChannel = channelId.value
     const key = activeKey.value
@@ -109,7 +136,8 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
     } catch (error) {
       if (version === detailVersion) detailState.value = classifyNotificationFailure(error)
     }
-    if (version === detailVersion) syncNavigation()
+    // Row actions run after route watchers settle, so a new test dialog is not closed by this selection.
+    if (version === detailVersion) await syncNavigation()
   }
 
   /** Ignore late query/detail responses after channel changes; a denied query makes no request. */
@@ -144,7 +172,6 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
         return
       }
       const candidate = requestedId ?? (rememberedId && 'id' in rememberedId ? rememberedId.id : undefined)
-      // Multi-configuration channels start at an explicit Add entry; single configurations open their first form.
       if (!multipleConfigurations.value && !configs.value.length && !requestedId && options.permissions.add.value) { createConfig(); return }
       // Open existing data on entry; an explicit link must never fall back to a different record.
       const selected = selectNotificationConfig(configs.value, candidate) ?? (!requestedId ? configs.value[0] : undefined)
@@ -157,7 +184,7 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
   /** Generate identity once per draft; automatic values form its clean snapshot and survive retries. */
   function createConfig() {
     if (busy.value || options.blocked?.value || !channel.value || !options.permissions.add.value || !['ready', 'empty'].includes(state.value)) return
-    // Legacy duplicates remain addressable by ID; this page may only add another configuration for robots.
+    // 只在明确支持多配置的渠道开放新增，历史记录仍可按 ID 打开。
     if (!multipleConfigurations.value && configs.value.length) return
     ++detailVersion
     const key = `${channelId.value}\0new`
@@ -207,20 +234,22 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
   }
 
   /** Merge only this field transaction into the saved baseline; other unsaved edits never enter its payload. */
-  async function saveFields(changes: ChannelFieldChange[], errorPath: string): Promise<boolean> {
+  async function saveFields(changes: ChannelFieldChange[], errorPath: string, latest?: NotifierConfig): Promise<boolean> {
     const current = entry.value
     if (!current?.baseline || current.isNew || !canEdit.value || busy.value || options.blocked?.value || !changes.length) return false
     const clearFields = changes.filter(change => change.clearSecret).map(change => change.key)
     if (clearFields.some(key => !current.definition?.optionalSecretFields?.includes(key))) return false
-    const candidate = createChannelConfigDraft(current.baseline, current.definition)
+    if (latest && (latest.id !== current.baseline.id || dirty.value)) return false
+    const baseline = latest ?? current.baseline
+    const candidate = createChannelConfigDraft(baseline, current.definition)
     for (const change of changes) {
       if (change.topLevel && change.key === 'name') candidate.name = String(change.value ?? '')
       else if (!change.topLevel) candidate.configuration[change.key] = change.value
     }
-    if (!clearFields.length && JSON.stringify(candidate) === JSON.stringify(createChannelConfigDraft(current.baseline, current.definition))) return true
+    if (!clearFields.length && JSON.stringify(candidate) === JSON.stringify(createChannelConfigDraft(baseline, current.definition))) return true
     const paths = new Set(changes.map(change => change.key))
     // Validate this transaction and preservation of secrets, without blocking on unrelated legacy fields.
-    const issues = validateChannelDraft(candidate, current.baseline, current.definition, clearFields)
+    const issues = validateChannelDraft(candidate, baseline, current.definition, clearFields)
       .filter(issue => paths.has(issue.path) || issue.key === 'secretRequired')
     current.issues = [...current.issues.filter(issue => !paths.has(issue.path)), ...issues]
     if (issues.length) return false
@@ -229,13 +258,14 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
     current.fieldFailures ??= {}
     delete current.fieldFailures[errorPath]
     try {
-      const payload = channelConfigPayload(candidate, current.baseline, current.definition, clearFields)
+      const payload = channelConfigPayload(candidate, baseline, current.definition, clearFields)
       await api.updateConfig({ ...payload, id: current.baseline.id })
       if (version !== detailVersion || !options.permissions.query.value) return true
       const saved: NotifierConfig = { ...payload, id: current.baseline.id }
       const clean = createChannelConfigDraft(saved, current.definition)
       current.baseline = saved
       current.snapshot = JSON.stringify(clean)
+      if (latest) current.draft = cloneNotificationValue(clean)
       for (const change of changes) {
         if (change.topLevel && change.key === 'name') current.draft.name = clean.name
         else if (!change.topLevel) current.draft.configuration[change.key] = clean.configuration[change.key]
@@ -297,11 +327,20 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
     const current = entry.value
     if (!current?.draft.id || current.isNew || busy.value || options.blocked?.value || !options.permissions.query.value || !options.permissions.delete.value) return false
     const version = detailVersion
+    const id = current.draft.id
+    const currentChannel = channelId.value
     busy.value = true
     try {
-      await api.deleteConfig(current.draft.id)
+      if (canCleanTemplates.value) {
+        const removedBindings = removedBindingsByConfig.get(id) ?? new Set<string>()
+        removedBindingsByConfig.set(id, removedBindings)
+        await deleteChannelConfiguration(api, id, `notifier-${current.draft.type}`, removedBindings, () =>
+          version === detailVersion && channelId.value === currentChannel && options.permissions.query.value && options.permissions.delete.value && canCleanTemplates.value)
+      } else {
+        await api.deleteConfig(id)
+      }
+      removedBindingsByConfig.delete(id)
       if (version !== detailVersion || !options.permissions.query.value) return true
-      const id = current.draft.id
       drafts.delete(current.key)
       remembered.delete(channelId.value)
       activeKey.value = ''
@@ -328,8 +367,8 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
   function clear() {
     ++listVersion; ++detailVersion
     activeKey.value = ''; selectedConfigId.value = undefined; configs.value = []; definition.value = undefined
-    drafts.clear(); remembered.clear(); state.value = 'forbidden'; detailState.value = 'idle'
+    drafts.clear(); remembered.clear(); removedBindingsByConfig.clear(); state.value = 'forbidden'; detailState.value = 'idle'
   }
 
-  return { channelId, channel, multipleConfigurations, configs, state, detailState, entry, selectedConfigId, busy, dirty, hasUnsavedChanges, canEdit, editing, startEditing, cancelEditing, activate, selectConfig, createConfig, changeField, save, saveFields, refreshSaved, deleteConfig, resetDraft, clear }
+  return { channelId, channel, multipleConfigurations, configs, state, detailState, entry, selectedConfigId, busy, dirty, hasUnsavedChanges, canEdit, canCleanTemplates, editing, startEditing, cancelEditing, discardConfig, activate, selectConfig, createConfig, changeField, save, saveFields, refreshSaved, deleteConfig, resetDraft, clear }
 }

@@ -6,7 +6,8 @@ import type {
   NotifierConfig,
 } from '@notify-manager-ui/api/notice-center'
 import { getPreviewTexts } from './noticeTemplateFormModel'
-import type { NoticeTemplateEditorPayload } from './noticeTemplateFormModel'
+import type { NoticeTemplateEditorPayload, NoticeVariableDefinition } from './noticeTemplateFormModel'
+import { defaultTemplateDateFormat, explicitTemplateVariableFormat } from './noticeAlarmPreview'
 
 export type { NoticeTemplateEditorPayload } from './noticeTemplateFormModel'
 
@@ -94,10 +95,24 @@ const alarmVariables: NoticeTemplateVariable[] = [
   { id: 'alarmConfigName', i18nName: 'NoticeCenter.template.variable.recommend.alarmConfigName' },
   { id: 'targetName', i18nName: 'NoticeCenter.template.variable.recommend.targetName' },
   { id: 'level', i18nName: 'NoticeCenter.template.variable.recommend.level' },
-  { id: 'alarmTime', i18nName: 'NoticeCenter.template.variable.recommend.alarmTime', type: 'date', expands: { format: 'yyyy-MM-dd HH:mm:ss' } },
+  { id: 'alarmTime', i18nName: 'NoticeCenter.template.variable.recommend.alarmTime', type: 'date', expands: { format: defaultTemplateDateFormat } },
   { id: 'sourceType', i18nName: 'NoticeCenter.template.variable.recommend.sourceType' },
   { id: 'sourceName', i18nName: 'NoticeCenter.template.variable.recommend.sourceName' },
 ]
+
+const aiAlarmVariables: NoticeTemplateVariable[] = [
+  ...alarmVariables,
+  { id: 'targetId', i18nName: 'NoticeCenter.template.variable.recommend.targetId', type: 'string' },
+  { id: 'sourceId', i18nName: 'NoticeCenter.template.variable.recommend.sourceId', type: 'string' },
+  ...['spaceId', 'spaceName', 'mediaChannelId'].map(id => ({
+    id,
+    i18nName: `NoticeCenter.template.variable.recommend.${id}`,
+    type: 'string',
+    expands: { descriptionKey: 'NoticeCenter.template.variable.aiAlarmContextOptional' },
+  })),
+]
+
+const systemEventTime = { id: 'timestamp', i18nName: 'NoticeCenter.template.variable.recommend.timestamp', type: 'date' }
 
 const recommendedVariablesByProvider: Record<string, NoticeTemplateVariable[]> = {
   'alarm-device': [
@@ -108,7 +123,7 @@ const recommendedVariablesByProvider: Record<string, NoticeTemplateVariable[]> =
       id,
       i18nName: `NoticeCenter.template.variable.recommend.${id}`,
       type: id === 'relieveTime' ? 'date' : 'string',
-      expands: { descriptionKey: 'NoticeCenter.template.variable.propertyOptional', ...(id === 'relieveTime' ? { format: 'yyyy-MM-dd HH:mm:ss' } : {}) },
+      expands: { descriptionKey: 'NoticeCenter.template.variable.propertyOptional', ...(id === 'relieveTime' ? { format: defaultTemplateDateFormat } : {}) },
     })),
   ],
   'alarm-product': [
@@ -135,29 +150,25 @@ const recommendedVariablesByProvider: Record<string, NoticeTemplateVariable[]> =
   'system-event': [
     { id: 'level', i18nName: 'NoticeCenter.template.variable.recommend.level' },
     { id: 'code', i18nName: 'NoticeCenter.template.variable.recommend.code' },
-    { id: 'timestamp', i18nName: 'NoticeCenter.template.variable.recommend.timestamp' },
+    systemEventTime,
   ],
   'device-transparent-codec': [
     { id: 'level', i18nName: 'NoticeCenter.template.variable.recommend.level' },
     { id: 'code', i18nName: 'NoticeCenter.template.variable.recommend.code' },
-    { id: 'timestamp', i18nName: 'NoticeCenter.template.variable.recommend.timestamp' },
+    systemEventTime,
   ],
   'alarm-flow-pool': [
     ...alarmVariables.filter(item => !['sourceType', 'sourceName'].includes(item.id)),
     { id: 'targetId', i18nName: 'NoticeCenter.template.variable.recommend.flowPoolId' },
     { id: 'targetName', i18nName: 'NoticeCenter.template.variable.recommend.flowPoolName' },
   ],
-  aiComplianceAlarm: alarmVariables.filter(item => !['sourceType', 'sourceName'].includes(item.id)),
-  aiSecurityAlarm: alarmVariables.filter(item => !['sourceType', 'sourceName'].includes(item.id)),
+  aiComplianceAlarm: aiAlarmVariables,
+  aiSecurityAlarm: aiAlarmVariables,
 }
 
 const unsupportedRecommendedVariableIdsByProvider: Record<string, string[]> = {
-  aiSecurityAlarm: [
-    'detail.spaceId',
-    'detail.spaceName',
-    'detail.mediaDeviceName',
-    'detail.mediaChannelName',
-  ],
+  'alarm-device': ['detail.relieveTime'],
+  aiSecurityAlarm: ['detail.mediaDeviceName', 'detail.mediaChannelName'],
 }
 
 export const toListResult = <T>(response: any): T[] => {
@@ -193,11 +204,11 @@ export const getRecommendedVariables = (
   providerCode?: string,
   resolveName: (key: string) => string = key => key,
 ): NoticeTemplateVariable[] =>
-  [
+  filterUnsupportedRecommendedVariables(providerCode, [
     { id: 'message', i18nName: 'NoticeCenter.template.variable.recommend.message' },
-    { id: 'notifyTime', i18nName: 'NoticeCenter.template.variable.recommend.notifyTime', type: 'date', expands: { format: 'yyyy-MM-dd HH:mm:ss' } },
+    { id: 'notifyTime', i18nName: 'NoticeCenter.template.variable.recommend.notifyTime', type: 'date', expands: { format: defaultTemplateDateFormat } },
     ...normalizeDetailVariables(recommendedVariablesByProvider[providerCode === 'alarm-device-relieve' ? 'alarm-device' : providerCode || ''] || []),
-  ]
+  ])
     .map((variable: NoticeTemplateVariable) => ({
       ...variable,
       name: variable.i18nName ? resolveName(variable.i18nName) : variable.name,
@@ -229,8 +240,43 @@ export const filterUnsupportedRecommendedVariables = (
   if (!unsupportedIds) {
     return variables
   }
-  // 安全告警的复判结果不能稳定提供这些上下文字段，避免在模板编辑器中推荐。
+  // 告警发生没有解除时间，安全告警的旧媒体名称不在当前 Provider 声明中。
   return variables.filter(variable => !unsupportedIds.includes(variable.id))
+}
+
+/** 时间字段以前可由服务商以 long 声明，有明确格式的存量声明继续使用原类型。 */
+export function templateVariableType(declared?: NoticeVariableDefinition, available?: NoticeTemplateVariable): string | undefined {
+  if (available?.type === 'date' && declared?.type === 'long' && !explicitTemplateVariableFormat(declared)) return 'date'
+  return declared?.type || available?.type
+}
+
+/** 推荐信息补全名称和类型，保留自定义名称和格式。旧详情别名不重复推荐。 */
+export const mergeTemplateVariableDeclarations = (
+  available: NoticeTemplateVariable[],
+  declared: NoticeTemplateVariable[],
+  businessMode = false,
+): NoticeTemplateVariable[] => {
+  const variables = new Map(available.filter(variable => variable.id).map(variable => [variable.id, variable]))
+  const rootIds = new Set(['message', 'notifyTime', 'code', 'subscriber', 'topic', 'detailJson'])
+  for (const variable of declared) {
+    if (!variable.id || businessMode && !rootIds.has(variable.id) && variables.has(`detail.${variable.id}`)) continue
+    const fallback = variables.get(variable.id)
+    if (!fallback) {
+      variables.set(variable.id, variable)
+      continue
+    }
+    const name = variable.name?.trim()
+    const placeholderNames = [variable.id, variable.i18nName, fallback.i18nName]
+    variables.set(variable.id, {
+      ...fallback,
+      ...variable,
+      name: name && !placeholderNames.includes(name) ? variable.name : fallback.name || variable.name,
+      i18nName: variable.i18nName || fallback.i18nName,
+      type: templateVariableType(variable, fallback),
+      expands: { ...fallback.expands, ...variable.expands },
+    })
+  }
+  return [...variables.values()]
 }
 
 export const getDisplayName = (item?: { i18nName?: string; name?: string; id?: string }) =>

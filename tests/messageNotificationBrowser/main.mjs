@@ -1,12 +1,13 @@
 import { createApp, defineComponent, h, reactive } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { createPinia } from 'pinia'
+import md5 from 'crypto-js/md5'
 import { useAuthStore } from '@jetlinks-web-core/store/auth'
 import { useSystemStore } from '@jetlinks-web-core/store/system'
 import { trialRecords, officialWireMetadata } from './trialFixtures.mjs'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
 import AntDesign from 'ant-design-vue'
-import { AIcon, BadgeStatus, ProTable, PermissionButton, ConfigProvider } from '@jetlinks-web/components'
+import { AIcon, BadgeStatus, ProTable, PermissionButton, ConfigProvider, Ellipsis } from '@jetlinks-web/components'
 import { usePermissionContext } from '@jetlinks-web/hooks'
 import { request as notificationRequest } from '@jetlinks-web/core'
 import i18n from '@jetlinks-web-core/locales'
@@ -28,7 +29,7 @@ import FileUpload from '@jetlinks-web-core/components/Upload/File/index.vue'
 import Records from '../../views/system/MessageNotification/Records/index.vue'
 import { notificationHistoryAdapterKey } from '../../views/system/MessageNotification/Records/recordQuery'
 import { messageNotificationApi } from '../../api/notice/messageNotification'
-import { wechatMemberApi } from '../../api/notice/wechatMembers'
+import { dingTalkMemberApi, wechatMemberApi } from '../../api/notice/wechatMembers'
 import fixtures from './fixtures.mjs'
 import templateDirectoryFixture from '../messageNotificationTemplateDirectoryFixture.mjs'
 import { channelTypes, channelProviders, channelWireMetadata, extensionType, extensionProviders, extensionMetadata } from '../messageNotificationChannelFixtures.mjs'
@@ -69,6 +70,7 @@ if (flags.has('clearMessages')) {
 }
 
 const memberBindings = [{ id: 'binding-existing', userId: 'platform-existing', thirdPartyUserId: 'corp-existing', providerName: '已有对应成员' }]
+if (flags.has('wechatInvalid')) memberBindings.push({ id: 'binding-invalid', userId: 'platform-other', thirdPartyUserId: 'corp-unavailable', providerName: '不可见成员' })
 const platformMembers = [
   { id: 'platform-existing', name: '已对应账号', username: 'existing' },
   { id: 'platform-phone', name: '手机号对应账号', username: 'phone', telephone: '13800138000' },
@@ -82,11 +84,35 @@ const corporateMembers = [
   { id: 'corp-email', name: '邮箱匹配成员', email: 'MEMBER@example.test', department: ['other'] },
   { id: 'corp-manual', name: '待手动匹配成员', department: ['team'] },
 ]
+if (flags.has('wechatTree')) {
+  corporateMembers.find(member => member.id === 'corp-manual').department = ['team', 'other']
+  corporateMembers.push({ id: 'corp-intern', name: '子部门成员', department: ['intern'], mobile: '13900001234' }, { id: 'corp-loose', name: '未分组成员甲', department: ['missing'] })
+}
 if (flags.has('wechat')) {
   configs.push({ id: 'corp-fixture', name: '企微隔离配置', type: 'weixin', provider: 'corpMessage', configuration: { corpId: 'fixture-corp', agentId: '1000002', corpSecret: 'fixture-only-secret' } })
   templates.push({ id: 'corp-template', name: '企业微信测试模板', type: 'weixin', provider: 'corpMessage', configId: 'corp-fixture', template: { message: '隔离测试 ${message}' }, variableDefinitions: [{ id: 'message', name: '消息内容', type: 'string', required: true }, { id: 'toUser', name: '企微成员 ID', type: 'string' }] })
 }
 const businessTypes = clone(flags.get('directory') === 'tree' ? templateDirectoryFixture.businessTypes : [])
+if (flags.has('wechatTemplates')) {
+  businessTypes.push(
+    { id: 'wechat-device-topic', provider: 'alarm-device', name: '设备告警', state: 'enabled', channels: [] },
+    { provider: 'alarm-device-relieve', name: '设备告警解除', state: 'disabled', channels: [] },
+    { id: 'wechat-scene-topic', provider: 'scene', name: '场景联动', state: 'enabled', channels: [] },
+    { provider: 'SystemBulletin', name: '系统公告', state: 'disabled', channels: [] },
+  )
+  if (flags.has('existingWechatTemplates')) {
+    for (const business of businessTypes.filter(row => ['alarm-device', 'alarm-device-relieve'].includes(row.provider))) {
+      business.id ??= `wechat-${business.provider}-topic`
+      persistBusinessTemplate(business.id, {
+        channel: { id: md5(`${business.id}||notifier-weixin`).toString(), name: business.name, channelProvider: 'notifier-weixin', state: 'disabled' },
+        template: {
+          name: business.name, type: 'weixin', provider: 'corpMessage', configId: 'corp-fixture',
+          template: { agentId: '1000002', message: '${message}' },
+        },
+      })
+    }
+  }
+}
 if (flags.get('directory') === 'tree') templates.push(...clone(templateDirectoryFixture.templates))
 const emailImageFixture = new URL('./email-image.png', import.meta.url).href
 if (flags.has('emailImages')) {
@@ -125,6 +151,42 @@ if (businessWorkspace) {
       channelConfiguration: { notifierId: `fixture-config-${provider}`, templateId: id, variables: {} } })
   }
 }
+if (flags.has('workRecipients')) {
+  platformMembers.find(member => member.id === 'platform-phone').name = '张三'
+  corporateMembers.find(member => member.id === 'corp-phone').name = '张三'
+  configs.push({ id: 'ding-work-fixture', name: '钉钉隔离配置', type: 'dingTalk', provider: 'dingTalkMessage',
+    configuration: { appKey: 'fixture-key', appSecret: 'fixture-secret', agentId: '42' } })
+  if (flags.has('departmentTree')) {
+    for (const [configId, departmentId] of [['corp-fixture', 'team'], ['ding-work-fixture', 'ding-team']]) {
+      configs.find(item => item.id === configId).configuration.workNotificationRecipients = {
+        departments: [{ platformId: 'org-team', externalId: departmentId }, { platformId: 'org-west-ops', externalId: 'old-department' },
+          { platformId: 'old-org', externalId: 'missing-department' }], tags: [], memberIds: [],
+      }
+    }
+  }
+  if (flags.has('tagMapping')) {
+    configs.find(item => item.id === 'corp-fixture').configuration.workNotificationRecipients = {
+      departments: [{ platformId: 'org-team', externalId: 'team' }], memberIds: [],
+      tags: [{ platformId: 'role-duty', externalId: 'tag-duty' }, { platformId: 'role-expired', externalId: 'removed-tag' },
+        { platformId: 'removed-role', externalId: 'old-tag' }],
+    }
+  }
+  for (const [topic, name] of [['work-1', '设备告警'], ['work-2', '设备告警解除'], ['work-3', '场景联动']]) {
+    const provider = { 'work-1': 'alarm-device', 'work-2': 'alarm-device-relieve', 'work-3': 'scene' }[topic]
+    businessTypes.push({ id: topic, provider, name, channels: [], state: 'enabled' })
+    if (topic === 'work-3') continue
+    for (const [type, provider, configId, old] of [
+      ['weixin', 'corpMessage', 'corp-fixture', { toParty: 'legacy-dept', toUser: 'legacy-wechat' }],
+      ['dingTalk', 'dingTalkMessage', 'ding-work-fixture', { departmentIdList: 'legacy-ding', toAllUser: true }],
+    ]) {
+      persistBusinessTemplate(topic, {
+        channel: { channelProvider: `notifier-${type}`, state: topic === 'work-1' ? 'enabled' : 'disabled',
+          channelConfiguration: { variables: { toUser: { source: 'relation' }, userIdList: { source: 'relation' }, business: 'keep' } } },
+        template: { type, provider, configId, name, template: { ...old, agentId: '42', message: `旧正文 ${topic}` } },
+      })
+    }
+  }
+}
 const histories = clone(fixtures.history)
 if (flags.get('history') === 'missing') histories.splice(0, histories.length, { id: 'history-missing', state: 'error' })
 if (flags.get('history') === 'long') {
@@ -137,6 +199,9 @@ if (flags.get('history') === 'pages') {
 function record(operation, payload) {
   calls.push([operation, clone(payload)])
   if (operation === 'deleteConfig' && flags.has('deleteReferenced')) throw { response: { status: 400, data: { status: 400, code: 'error.data.referenced', message: '当前通知配置已绑定模板，不可删除' } } }
+  if (operation === 'saveBusinessTemplate' && failures.delete(`saveRecipient:${payload.providerId}`)) {
+    throw new Error('Fixture recipient sync failure')
+  }
   if (failures.delete(operation)) throw Object.assign(new Error(`Test failure: ${operation}`), { response: { status: 500 } })
 }
 const queryRows = (rows, query) => rows.filter(row => (query.terms || []).every(term => {
@@ -145,14 +210,60 @@ const queryRows = (rows, query) => rows.filter(row => (query.terms || []).every(
 }))
 
 // Direct legacy remote-option hooks are isolated too; the fixture never reaches a real service.
-notificationRequest.get = async path => {
+notificationRequest.get = async (path, params) => {
   record('remoteOption', path)
-  if (/\/templates$/.test(path)) return { success: true, result: [{ templateCode: 'SMS_FIXTURE', templateName: '设备告警', templateContent: '设备 ${detail.targetName} 发生告警：${detail.alarmConfigName}' }] }
-  if (/\/signs$/.test(path)) return { success: true, result: [{ signName: '测试签名' }] }
+  const smsRoute = path.match(/^\/notifier\/sms\/aliyun\/([^/]+)\/(templates|signs)$/)
+  if (smsRoute) {
+    const account = configs.find(config => config.id === decodeURIComponent(smsRoute[1]))
+    const rotated = account?.configuration.accessKeyId === 'fixture-key-rotated'
+    const template = rotated
+      ? { templateCode: 'SMS_ROTATED', templateName: '新账号通知', templateContent: '新账号通知 ${message}' }
+      : { templateCode: 'SMS_FIXTURE', templateName: '设备告警', templateContent: '设备 ${detail.targetName} 发生告警：${detail.alarmConfigName}' }
+    const item = smsRoute[2] === 'templates' ? template : { signName: rotated ? '新账号签名' : '测试签名' }
+    const auditStatus = smsRoute[2] === 'signs' && failures.has('pendingSmsSign') ? 'AUDIT_STATE_INIT' : 'AUDIT_STATE_PASS'
+    return { success: true, result: [{ ...item, auditStatus }] }
+  }
+  if (flags.has('workRecipients') && path.endsWith('/tags')) return { success: true, result: [
+    { id: 'tag-duty', name: '值班员' },
+    ...(flags.has('tagMapping') ? [{ id: 'tag-admin', name: '管理员' }, { id: 'tag-standby', name: '替班组' }, { id: 'tag-inspector', name: '巡检员' }] : []),
+  ] }
+  if (flags.has('workRecipients') && path.startsWith('/notifier/dingtalk/corp/') && path.endsWith('/departments')) {
+    return { success: true, result: [{ id: 'ding-team', name: '研发组' }, { id: 'ding-other', name: '运营组' }] }
+  }
+  if (flags.has('dingTalkRecipients') && path.startsWith('/notifier/dingtalk/corp/')) {
+    if (path.endsWith('/departments') && params?.fetchChild) {
+      return { success: true, result: [{ id: '101', name: '运维部' }, { id: '102', name: '运维一组' }] }
+    }
+    if (path.endsWith('/users') && !failures.has('dingTalkUsers')) {
+      return { success: true, result: [{ id: 'fixture-user-a', name: '测试用户甲' }, { id: 'fixture-user-b', name: '测试用户乙' }] }
+    }
+    return { success: false, result: [] }
+  }
   if (/department|user|tag/.test(path)) return { success: true, result: [] }
   throw new Error(`Unexpected request in isolated fixture: ${path}`)
 }
 for (const method of ['post', 'put', 'patch', 'remove']) notificationRequest[method] = async path => { throw new Error(`Unexpected ${method} in isolated fixture: ${path}`) }
+if (flags.has('workRecipients')) notificationRequest.post = async path => {
+  record('recipientDirectory', path)
+  if (path === '/organization/_all/tree' && flags.has('departmentTree')) return { success: true, result: [
+    { id: 'org-root', name: '总公司', children: [
+      { id: 'org-east', name: '东区', children: [{ id: 'org-team', name: '研发组' }, { id: 'org-east-ops', name: '同名科' }] },
+      { id: 'org-west', name: '西区', children: [{ id: 'org-west-ops', name: '同名科' }] },
+    ] },
+  ] }
+  if (path === '/organization/_all/tree') return { success: true, result: [
+    { id: 'org-team', name: '研发组' }, { id: 'org-dup-one', name: '运营组' }, { id: 'org-dup-two', name: '运营组' },
+  ] }
+  if (path === '/role/_query/no-paging') return { success: true, result: [
+    { id: 'role-duty', name: '值班员' },
+    ...(flags.has('tagMapping') ? [
+      { id: 'admin-east', name: '管理员' }, { id: 'admin-west', name: '管理员' },
+      ...Array.from({ length: 12 }, (_, index) => ({ id: `role-${index}`, name: `班组 ${index + 1}` })),
+      { id: 'role-inspector', name: '巡检员' }, { id: 'role-expired', name: '维修' },
+    ] : []),
+  ] }
+  throw new Error(`Unexpected post in recipient fixture: ${path}`)
+}
 if (flags.has('emailImages')) notificationRequest.post = async (path, data) => {
   if (!path.startsWith('/file/upload')) throw new Error(`Unexpected post in image fixture: ${path}`)
   const file = data.get('file')
@@ -162,21 +273,38 @@ if (flags.has('emailImages')) notificationRequest.post = async (path, data) => {
 }
 
 
-function persistBusinessTemplate(providerId, item) {
+function matchesBusinessChannel(row, channelProvider, key) {
+  return row.channelProvider === channelProvider && (row.channelKey || undefined) === (key || undefined)
+}
+
+function persistBusinessChannel(providerId, value) {
   const business = businessTypes.find(row => row.id === providerId)
   if (!business) throw new Error('Business fixture not found')
-  const previous = business.channels?.find(row => row.channelProvider === item.channel.channelProvider)
-  const id = previous?.channelConfiguration?.templateId || `fixture-template-${providerId}-${item.channel.channelProvider}`
+  business.channels ??= []
+  const index = business.channels.findIndex(row => matchesBusinessChannel(row, value.channelProvider, value.channelKey))
+  const suffix = value.channelKey ? `-${value.channelKey}` : ''
+  const previous = business.channels[index]
+  const id = previous?.id || value.id || `fixture-channel-${providerId}-${value.channelProvider}${suffix}`
+  const channel = { ...(previous && clone(previous)), ...clone(value), providerId, id, state: value.state ?? previous?.state ?? 'enabled' }
+  if (index >= 0) business.channels[index] = channel
+  else business.channels.push(channel)
+  return channel
+}
+
+function persistBusinessTemplate(providerId, item) {
+  if (!item.template) return { channel: clone(persistBusinessChannel(providerId, item.channel)), template: null }
+  const business = businessTypes.find(row => row.id === providerId)
+  if (!business) throw new Error('Business fixture not found')
+  const { channelProvider, channelKey } = item.channel
+  const previous = business.channels?.find(row => matchesBusinessChannel(row, channelProvider, channelKey))
+  const suffix = channelKey ? `-${channelKey}` : ''
+  const id = previous?.channelConfiguration?.templateId || `fixture-template-${providerId}-${channelProvider}${suffix}`
   const template = { ...clone(item.template), id }
-  const channel = { ...clone(item.channel), providerId, id: previous?.id || `fixture-channel-${providerId}-${item.channel.channelProvider}`,
-    channelConfiguration: { ...clone(item.channel.channelConfiguration || {}), templateId: id, notifierId: template.configId } }
+  const channel = persistBusinessChannel(providerId, { ...item.channel,
+    channelConfiguration: { ...item.channel.channelConfiguration, templateId: id, notifierId: template.configId } })
   const templateIndex = templates.findIndex(row => row.id === id)
   if (templateIndex >= 0) templates[templateIndex] = template
   else templates.push(template)
-  const index = business.channels?.findIndex(row => row.channelProvider === channel.channelProvider) ?? -1
-  business.channels ??= []
-  if (index >= 0) business.channels[index] = channel
-  else business.channels.push(channel)
   return { channel: clone(channel), template: clone(template) }
 }
 
@@ -189,14 +317,25 @@ Object.assign(messageNotificationApi, {
     return flags.has('noBinding') ? [] : configs.filter(config => ['dingTalkMessage', 'corpMessage', 'officialMessage'].includes(config.provider)).map(config => ({ type: `${config.type}_${config.provider}`, provider: config.id, thirdPartyUserId: `self_${config.provider}`, providerName: '测试用户' }))
   },
   sendInline: async (configId, template, context) => { if (writeDelay) await new Promise(resolve => setTimeout(resolve, writeDelay)); record('sendInline', { configId, template, context }) },
-  setBusinessEnabled: async (id, enabled) => {
-    record('setBusinessEnabled', { id, enabled })
-    const business = businessTypes.find(item => item.id === id || item.provider === id)
-    if (!business) throw { status: 404 }
-    if (!business.id) business.id = `actual-${business.provider}`
-    business.state = enabled ? 'enabled' : 'disabled'
-  },
   queryTemplateDirectory: async () => { record('queryTemplateDirectory', {}); return clone(businessTypes) },
+  queryInsideMailChannel: async () => {
+    record('queryInsideMailChannel', {})
+    if (flags.has('wechatTemplates')) return { channelProvider: 'inside-mail', name: '站内信', state: 'enabled' }
+  },
+  saveBusinessChannel: async (providerId, channel) => {
+    record('saveBusinessChannel', { providerId, channel })
+    if (channel.state === 'enabled' && channel.channelProvider?.startsWith('notifier-') && !channel.channelConfiguration) {
+      throw { status: 400, message: 'Instance must not be null' }
+    }
+    persistBusinessChannel(providerId, channel)
+  },
+  deleteBusinessChannel: async id => {
+    record('deleteBusinessChannel', id)
+    for (const business of businessTypes) {
+      const index = business.channels?.findIndex(row => row.id === id) ?? -1
+      if (index >= 0) business.channels.splice(index, 1)
+    }
+  },
   queryTypes: async () => { record('queryTypes', {}); return clone(flags.get('catalog') === 'extended' ? [...channelTypes, extensionType] : channelTypes) },
   queryProviders: async type => { record('queryProviders', type); if (flags.get('providerError') === type) throw new Error('Provider fixture failure'); return clone(type === extensionType.id ? extensionProviders : flags.has('unifiedTests') && type === 'weixin' ? [...channelProviders.weixin, { id: 'officialMessage', name: '微信服务号' }] : channelProviders[type] || []) },
   queryAllConfigs: async () => { record('queryAllConfigs', {}); return clone(configs) },
@@ -210,16 +349,20 @@ Object.assign(messageNotificationApi, {
   getTemplateMetadata: async (type, provider) => { record('getTemplateMetadata', { type, provider }); if (flags.has('templateMetadataError')) throw new Error('Template metadata fixture failure'); return { name: '消息模板', properties: type === extensionType.id ? [{ id: 'title', name: '标题', valueType: { type: 'string' } }, { id: 'content', name: '正文', valueType: { type: 'string' } }] : [] } },
   queryBusinessVariables: async providerId => { record('queryBusinessVariables', providerId); return [
     { id: 'detail.targetName', name: '设备名称', type: 'string' }, { id: 'detail.alarmConfigName', name: '告警名称', type: 'string' },
-    { id: 'detail.alarmTime', name: '告警时间', type: 'date', format: 'yyyy-MM-dd HH:mm:ss' }, { id: 'detail.relieveTime', name: '解除时间', type: 'date' },
+    { id: 'detail.alarmTime', name: '告警时间', type: 'date', format: 'timestamp' }, { id: 'detail.relieveTime', name: '解除时间', type: 'date' },
     { id: 'detail.level', name: '告警级别', type: 'int' }, { id: 'detail.sceneName', name: '场景名称', type: 'string' },
     ...(flags.has('emailImages') ? [{ id: 'imageUrl', name: '图片地址', type: 'string' }] : []),
   ] },
-  getBusinessTemplate: async (providerId, channelProvider) => { record('getBusinessTemplate', { providerId, channelProvider });
+  getBusinessTemplate: async (providerId, channelProvider, channelKey) => { record('getBusinessTemplate', { providerId, channelProvider, channelKey });
     const business = businessTypes.find(row => row.id === providerId)
-    const channel = business?.channels?.find(row => row.channelProvider === channelProvider)
+    const channel = business?.channels?.find(row => matchesBusinessChannel(row, channelProvider, channelKey))
     return channel ? { channel: { ...clone(channel), providerId }, template: clone(templates.find(row => row.id === channel.channelConfiguration?.templateId) || null) } : undefined
   },
-  saveBusinessTemplate: async (providerId, channelProvider, item) => { record('saveBusinessTemplate', { providerId, channelProvider, item }); return persistBusinessTemplate(providerId, item) },
+  saveBusinessTemplate: async (providerId, channelProvider, item) => {
+    record('saveBusinessTemplate', { providerId, channelProvider, item })
+    const saved = persistBusinessTemplate(providerId, item)
+    return { ...saved, channel: { ...saved.channel, state: item.channel.state ?? 'enabled' } }
+  },
   saveBusinessTemplates: async (provider, info) => { record('saveBusinessTemplates', { provider, info });
     const business = businessTypes.find(row => !row.id && row.provider === provider)
     if (!business) throw new Error('Unsaved fixture not found')
@@ -230,13 +373,25 @@ Object.assign(messageNotificationApi, {
   getConfig: async id => { record('getConfig', id); return clone(configs.find(row => row.id === id)) },
   createConfig: async payload => { record('createConfig', payload); configs.push(clone(payload)) },
   updateConfig: async payload => { if (writeDelay) await new Promise(resolve => setTimeout(resolve, writeDelay)); record('updateConfig', payload); Object.assign(configs.find(row => row.id === payload.id), clone(payload)) },
-  deleteConfig: async id => { record('deleteConfig', id); configs.splice(configs.findIndex(row => row.id === id), 1) },
+  deleteConfig: async id => {
+    record('deleteConfig', id)
+    if (templates.some(template => template.configId === id)) throw { status: 400, message: '当前通知配置已绑定模板，不可删除' }
+    const index = configs.findIndex(row => row.id === id)
+    if (index >= 0) configs.splice(index, 1)
+  },
   queryTemplates: async query => { record('queryTemplates', query); return { data: clone(queryRows(templates, query)) } },
   getTemplate: async id => { record('getTemplate', id); return clone(templates.find(row => row.id === id)) },
   getSendTemplate: async id => { record('getSendTemplate', id); return clone(templates.find(row => row.id === id)) },
   createTemplate: async payload => { record('createTemplate', payload); templates.push(clone(payload)) },
   updateTemplate: async payload => { record('updateTemplate', payload); Object.assign(templates.find(row => row.id === payload.id), clone(payload)) },
-  deleteTemplate: async id => { record('deleteTemplate', id); templates.splice(templates.findIndex(row => row.id === id), 1) },
+  deleteTemplate: async id => {
+    record('deleteTemplate', id)
+    if (businessTypes.some(business => business.channels?.some(channel => channel.channelConfiguration?.templateId === id))) {
+      throw new Error('Fixture delivery binding still references the template')
+    }
+    const index = templates.findIndex(row => row.id === id)
+    if (index >= 0) templates.splice(index, 1)
+  },
   send: async (configId, templateId, variables) => {
     if (!flags.has('wechat') || configId !== 'corp-fixture') throw new Error('Notification sending is disabled in this browser harness')
     record('sendFixture', { configId, templateId, variables })
@@ -244,11 +399,12 @@ Object.assign(messageNotificationApi, {
 })
 // Replace every member endpoint before mounting; no test member can reach real services.
 Object.assign(wechatMemberApi, {
-  departments: async id => { record('memberDepartments', id); return [{ id: 'all', name: '全部测试部门', children: [{ id: 'team', name: '研发组' }, { id: 'other', name: '运营组' }] }] },
+  departments: async id => { record('memberDepartments', id); return [{ id: 'all', name: '全部测试部门', children: [{ id: 'team', name: '研发组', ...(flags.has('wechatTree') ? { children: [{ id: 'intern', name: '实习组' }] } : {}) }, { id: 'other', name: '运营组' }] }] },
   members: async id => { record('members', id); return clone(corporateMembers) },
   users: async (pageIndex, pageSize) => { record('memberUsers', { pageIndex, pageSize }); return { data: clone(platformMembers.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)), total: platformMembers.length } },
-  bindings: async id => { record('memberBindings', id); return clone(memberBindings) },
+  bindings: async id => { if (flags.has('wechat') && writeDelay) await new Promise(resolve => setTimeout(resolve, writeDelay)); record('memberBindings', id); return clone(memberBindings) },
   bind: async (configId, changes) => {
+    if (writeDelay) await new Promise(resolve => setTimeout(resolve, writeDelay))
     record('bindMembers', { configId, changes })
     changes.forEach(change => {
       const index = memberBindings.findIndex(binding => binding.id === change.id)
@@ -258,6 +414,20 @@ Object.assign(wechatMemberApi, {
   },
   unbind: async id => { record('unbindMember', id); const index = memberBindings.findIndex(binding => binding.id === id); if (index >= 0) memberBindings.splice(index, 1) },
 })
+
+if (flags.has('workRecipients')) {
+  const dingTalkMembers = [{ id: 'ding-zhang', name: '张三' }]
+  Object.assign(dingTalkMemberApi, {
+    departments: async () => {
+      const children = [{ id: 'ding-team', name: '研发组' }, { id: 'ding-other', name: '运营组' }]
+      return flags.has('departmentTree') ? [{ id: 'ding-root', name: '钉钉通讯录', children }] : children
+    },
+    members: async () => clone(dingTalkMembers),
+    users: wechatMemberApi.users,
+    bindings: async () => clone(memberBindings.filter(binding => dingTalkMembers.some(member => member.id === binding.thirdPartyUserId))),
+    bind: wechatMemberApi.bind,
+  })
+}
 
 const historyAdapter = {
   available: flags.get('history') !== 'unavailable',
@@ -293,7 +463,7 @@ if (flags.has('unifiedTests')) useSystemStore().layout.title = '隔离验证平�
 useMenuStore().jumpPage = (name, options) => router.push({ name, ...options })
 for (const [name, component] of Object.entries({ AIcon, FullPage, ContentPanel, SwitchGroup, TableActions, TableActionsItem,
   CloudEmpty, JlDrawerShell, KvGrid, CodeBlock, EqualHeightColumns, DetailHeader, Editable, StatusPill, StickyActionBar, JlConfirmDialog, FileUpload, MetadataValueItem, MonacoEditor,
-  'j-pro-table': ProTable, 'j-permission-button': PermissionButton, 'j-badge-status': BadgeStatus })) app.component(name, component)
+  'j-pro-table': ProTable, 'j-permission-button': PermissionButton, 'j-badge-status': BadgeStatus, 'j-ellipsis': Ellipsis })) app.component(name, component)
 app.provide(notificationHistoryAdapterKey, historyAdapter)
 i18n.global.locale.value = 'zh'
 window.__notificationSmoke = { calls, router, configs, templates, businessTypes, failures, i18n, memberBindings, deniedPermissions }

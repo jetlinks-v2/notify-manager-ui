@@ -4,9 +4,14 @@ import { cloneNotificationValue, type NotificationLoadState, type NotificationVa
 import { createTemplateDraft, insertTemplateVariable, isEmailDraft } from '../model'
 import { builtinEmailTemplates } from '../../shared/builtinEmailTemplates'
 import { matchesTemplateConfiguration } from './templatePresentation'
+import { mergeTemplateVariableDeclarations } from '../../../../notice/template/hooks/noticeTemplateModel'
 import { useTemplateProviderEditor, type ProviderEditorProps } from './useTemplateProviderEditor'
+import type { NoticeChannelConfig } from '../../../../../api/notice-center'
+import { resolveTemplateVariables, templateVariableNames } from '../variables/catalog'
+import { useTemplateVariables } from './useTemplateVariables'
+import { templateVariableFormat } from '../variables/definitions'
 
-interface EditorProps extends ProviderEditorProps { configState: NotificationLoadState; availableVariables?: NotificationVariable[]; existing?: boolean; businessMode?: boolean }
+interface EditorProps extends ProviderEditorProps { configState: NotificationLoadState; availableVariables?: NotificationVariable[]; existing?: boolean; businessMode?: boolean; business?: NoticeChannelConfig }
 type TextField = 'subject' | 'text' | 'templateJson'
 interface Caret { field: TextField; path?: string[]; start: number; end: number; element?: HTMLInputElement | HTMLTextAreaElement; custom?: TemplateCustomCaret }
 export interface TemplateCustomCaret {
@@ -37,11 +42,12 @@ export function useTemplateEditor(props: EditorProps, emit: (event: 'uploading',
       template: { ...definition.payload.template, sendTo: draft.sendTo } }), { builtinKey: key })
   }
   const insertableVariables = computed(() => {
-    const variables = new Map((props.availableVariables ?? []).filter(item => item.id).map(item => [item.id, item]))
     // A saved declaration retains its type and format even when the available catalog is refreshed.
-    for (const variable of props.draft.variables) if (variable.id) variables.set(variable.id, variable)
-    return [...variables.values()]
+    return mergeTemplateVariableDeclarations(props.availableVariables ?? [], props.draft.variables, props.businessMode)
   })
+  const displayVariables = computed(() => resolveTemplateVariables(props.availableVariables ?? [], props.draft.variables, props.business?.provider, t))
+  const variableNames = templateVariableNames(() => displayVariables.value)
+  const variableList = useTemplateVariables(props, variableNames)
   const configFailure = computed(() => ['forbidden', 'unavailable', 'error'].includes(props.configState))
   const configOptions = computed(() => {
     const options = props.configs.filter(item => matchesTemplateConfiguration(props.draft, item))
@@ -111,6 +117,8 @@ export function useTemplateEditor(props: EditorProps, emit: (event: 'uploading',
     if (!available) return false
     const declaration = cloneNotificationValue(available)
     delete declaration.defaultValue
+    const format = templateVariableFormat(declaration)
+    if (format !== undefined) declaration.format = format
     props.draft.variables.push(declaration)
     return true
   }
@@ -140,6 +148,6 @@ export function useTemplateEditor(props: EditorProps, emit: (event: 'uploading',
     target.element?.setSelectionRange(nextCaret, nextCaret)
   }
 
-  return { t, emailDraft, builtinOptions, selectBuiltin, insertableVariables, canInsertVariable, configFailure, configOptions, setUploading,
-    captureCaret, captureProviderCaret, captureCustomCaret, activateProviderField, insertVariable, registerVariable, ...providerEditor }
+  return { t, emailDraft, builtinOptions, selectBuiltin, insertableVariables, displayVariables, variableNames, canInsertVariable, configFailure, configOptions, setUploading,
+    captureCaret, captureProviderCaret, captureCustomCaret, activateProviderField, insertVariable, registerVariable, ...variableList, ...providerEditor }
 }

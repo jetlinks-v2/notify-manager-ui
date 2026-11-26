@@ -2,7 +2,7 @@
   <FullPage :flex="true" transparentBackground class="notification-page notification-records">
     <j-pro-table
       class="notification-records__table pro-table__no-padding" mode="TABLE" row-key="id" :columns="columns" :alert-render="false"
-      :data-source="rows" :loading="state === 'loading'" :no-pagination="true" :scroll="{ x: 1420 }" :row-selection="rowSelection"
+      :data-source="rows" :loading="state === 'loading'" :no-pagination="true" :scroll="{ x: 1300 }" :row-selection="rowSelection"
     >
       <template #headerLeftRender>
         <div class="notification-page__toolbar notification-records__toolbar">
@@ -22,18 +22,21 @@
           </div>
         </div>
       </template>
-      <template #notifyTime="row">{{ historyTime(row.notifyTime) }}</template>
-      <template #bizType="row">{{ row.bizType || '—' }}</template>
-      <template #channel="row"><span class="notification-records__channel"><AIcon :type="historyChannelIcon(row.notifyType)" aria-hidden="true" />{{ historyChannelLabel(row.notifyType, row.provider, t) }}</span></template>
-      <template #errorMessage="row"><span :title="row.errorMessage || row.errorType">{{ row.errorMessage || row.errorType || '—' }}</span></template>
-      <template #state="row"><j-badge-status class="notification-records__status" :text="historyStateLabel(row.state, t)" :status="notificationEnumValue(row.state)" :status-names="{ success: 'success', error: 'error', retrying: 'processing', cancel: 'default' }" /></template>
-      <template #receiver="row"><span :title="row.receiver?.join(', ')">{{ row.receiver?.join(', ') || '—' }}</span></template>
+      <template #notifyTime="row">{{ tableCells.get(row.id)?.notifyTime }}</template>
+      <template #channel="row"><span class="notification-records__channel"><AIcon :type="tableCells.get(row.id)?.channelIcon" aria-hidden="true" />{{ tableCells.get(row.id)?.channel }}</span></template>
+      <template #errorMessage="row"><span :title="tableCells.get(row.id)?.reason">{{ tableCells.get(row.id)?.reason }}</span></template>
+      <template #state="row"><j-badge-status class="notification-records__status" :text="tableCells.get(row.id)?.stateLabel" :status="tableCells.get(row.id)?.state" :status-names="{ success: 'success', error: 'error', retrying: 'processing', cancel: 'default' }" /></template>
+      <template #receiver="row"><span :title="tableCells.get(row.id)?.receiver">{{ tableCells.get(row.id)?.receiver }}</span></template>
       <template #notifyMessage="row">
         <j-permission-button
-          v-if="row.notifyMessage" type="link" class="notification-records__content" :title="row.notifyMessage"
+          v-if="tableCells.get(row.id)?.message" type="link" class="notification-records__content"
+          :title="tableCells.get(row.id)?.message?.text"
           :has-permission="notificationPermissions.records.query" @click="openDetail(row, $event)"
-        ><span class="notification-records__content-text">{{ row.notifyMessage }}</span></j-permission-button>
-        <span v-else>—</span>
+        >
+          <span v-if="tableCells.get(row.id)?.message?.html" class="notification-records__content-text" v-html="tableCells.get(row.id)?.message?.html" />
+          <span v-else class="notification-records__content-text">{{ tableCells.get(row.id)?.message?.text }}</span>
+        </j-permission-button>
+        <span v-else>{{ t('comm.table.empty-2') }}</span>
       </template>
       <template #action="row">
         <TableActions>
@@ -60,9 +63,9 @@
       </template>
     </j-pro-table>
     <div v-if="state === 'ready' || state === 'empty'" class="notification-records__pagination">
-      <a-pagination
+      <CorePagination
         v-if="total !== undefined && total > 0" :current="pageIndex + 1" :page-size="pageSize"
-        :total="total" :show-size-changer="true" :page-size-options="['12', '24', '48']" @change="changePage"
+        :total="total" @change="changePage"
       />
       <a-space v-else-if="total === undefined">
         <a-button :disabled="pageIndex === 0" @click="changePage(pageIndex, pageSize)">{{ t('messageNotification.records.previous') }}</a-button>
@@ -75,15 +78,15 @@
 </template>
 
 <script setup lang="ts">
+import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import ConditionFilter from '@jetlinks-web-core/components/ConditionFilter'
-import { notificationEnumValue, notificationPermissions } from '../shared'
+import { notificationPermissions } from '../shared'
 import RecordDetail from './components/RecordDetail.vue'
-import { historyChannelIcon, historyChannelLabel, historyStateLabel, historyTime } from './presentation'
 import { useRecordsPage } from './useRecordsPage'
 
 defineOptions({ name: 'MessageNotificationRecords' })
 const {
-  t, fields, stateOptions, columns,
+  t, fields, stateOptions, columns, tableCells,
   rows, total, state, selected, detailOpen, terms, selectedState, pageIndex, pageSize,
   interactive, changeTerms, changeState, changePage, load, openDetail, restoreDetailFocus,
   selectionCount, rowSelection, clearSelection, exportSelected,

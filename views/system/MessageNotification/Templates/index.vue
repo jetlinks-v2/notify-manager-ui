@@ -3,7 +3,8 @@
     <EqualHeightColumns class="notification-page__layout" :show-left="!compact" left-width="15rem" right-width="1fr">
       <template #left>
         <aside class="notification-page__sidebar message-templates__directory" :aria-label="t('messageNotification.templates.title')">
-          <TemplateDirectory :templates="templates" :business-types="businessTypes" :directory-state="directoryState" :state="directoryState" :selected-id="selectedDirectoryKey" :disabled="busy" @select="selectTemplate" @reload="reload" />
+          <TemplateDirectory :templates="templates" :business-types="businessTypes" :config-id="directoryConfigId"
+            :directory-state="directoryState" :state="directoryState" :selected-id="selectedDirectoryKey" :disabled="busy" @select="selectTemplate" @reload="reload" />
         </aside>
       </template>
       <template #right>
@@ -13,28 +14,31 @@
               <p class="message-templates__description" :title="description">{{ description }}</p>
             </template>
             <template #titleExtra>
-              <a-tag v-if="dirty" color="processing">{{ t('messageNotification.templates.unsaved') }}</a-tag>
-              <a-tag v-else-if="draft">{{ t(isDefault ? 'messageNotification.templates.defaultContent' : entry?.existing ? 'messageNotification.templates.configured' : 'messageNotification.templates.unconfigured') }}</a-tag>
+              <a-tag v-if="templateStatus" :color="templateStatus === 'unsaved' ? 'processing' : isDefault ? 'warning' : undefined">
+                {{ t(`messageNotification.templates.${templateStatus}`) }}
+              </a-tag>
             </template>
             <template #actions>
+              <template v-if="business">
+                <a-button :disabled="!canRestoreDefault || !canEdit || busy" :aria-label="t('messageNotification.templates.restoreDefault')" @click="restoreDefault">
+                  <AIcon type="UndoOutlined" aria-hidden="true" /> {{ t('messageNotification.templates.restoreDefault') }}
+                </a-button>
+                <a-button v-if="canFillInsideMail" :disabled="busy" :loading="fillingInsideMail" :aria-label="t('messageNotification.templates.fillInsideMail')" @click="fillInsideMail">
+                  <AIcon type="InboxOutlined" aria-hidden="true" /> {{ t('messageNotification.templates.fillInsideMail') }}
+                </a-button>
+              </template>
               <a-button v-if="draft && !editing && detailState === 'ready'" type="primary" :disabled="!canEdit || busy" @click="startEditing">
                 {{ t('messageNotification.templates.edit') }}
               </a-button>
               <a-button v-else-if="!draft && !business && !businessLinkPending" type="primary" :disabled="!canAdd || !canQuery || busy" @click="createTemplate">
                 {{ t('messageNotification.templates.create') }}
               </a-button>
-              <a-dropdown :trigger="['click']" placement="bottomRight">
+              <a-dropdown v-if="!business" :trigger="['click']" placement="bottomRight">
                 <a-button type="text" :aria-label="t('messageNotification.templates.more')"><AIcon type="EllipsisOutlined" /></a-button>
                 <template #overlay>
                   <a-menu>
-                    <a-menu-item v-if="business" key="restore" :disabled="!canRestoreDefault || !canEdit || busy" @click="restoreDefault">
-                      <AIcon type="UndoOutlined" /> {{ t('messageNotification.templates.restoreDefault') }}
-                    </a-menu-item>
-                    <a-menu-item v-else key="create" :disabled="!canAdd || !canQuery || busy" @click="createTemplate">
+                    <a-menu-item key="create" :disabled="!canAdd || !canQuery || busy" @click="createTemplate">
                       <AIcon type="PlusOutlined" /> {{ t('messageNotification.templates.create') }}
-                    </a-menu-item>
-                    <a-menu-item key="reload" :disabled="!canQuery || busy" @click="reload">
-                      <AIcon type="ReloadOutlined" /> {{ t('messageNotification.templates.reload') }}
                     </a-menu-item>
                   </a-menu>
                 </template>
@@ -52,28 +56,24 @@
           </div>
           <a-alert v-if="['error', 'forbidden', 'unavailable'].includes(businessActionState)" type="error" show-icon :message="t(`messageNotification.templates.${businessActionState}`)" />
           <div class="message-templates__channels">
-            <TemplateChannelNavigation :value="channelId" :channels="channels" :configuration-states="channelConfigurationStates" :disabled="busy" @change="changeChannel" />
+            <TemplateChannelNavigation :value="channelId" :channels="channels" :configuration-states="channelConfigurationStates"
+              :configurations-by-channel="configurationsByChannel" :active-config-id="activeConfigId" :disabled="busy" @change="changeChannel" />
           </div>
           <a-alert v-if="listFailure" type="warning" show-icon :message="t(`messageNotification.templates.${catalogState}`)">
             <template #action><a-button size="small" :disabled="busy" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
           </a-alert>
-          <a-spin wrapper-class-name="notification-page__body message-templates__detail" :spinning="detailState === 'loading' || catalogState === 'loading' || directoryState === 'loading'">
+          <a-spin :wrapper-class-name="`notification-page__body message-templates__detail${editing ? ' message-templates__detail--editing' : ''}`" :spinning="detailState === 'loading' || catalogState === 'loading' || directoryState === 'loading'">
             <a-alert v-if="detailFailure" type="warning" show-icon :message="t(`messageNotification.templates.${feedbackState}`)">
               <template #action><a-button size="small" :disabled="busy" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
             </a-alert>
             <template v-else-if="draft && detailState === 'ready'">
-<!--              <a-space v-if="business" wrap>-->
-<!--                <span>{{ t('messageNotification.templates.channelEnabled') }}</span>-->
-<!--                <a-switch v-model:checked="channelEnabled" :disabled="!editing || !canSave || busy" />-->
-<!--                <a-select v-if="editing" :value="undefined" :options="importOptions" :disabled="!canSave || busy" :placeholder="t('messageNotification.templates.importTemplate')" show-search option-filter-prop="label" class="message-templates__source" @change="importTemplate" />-->
-<!--              </a-space>-->
               <a-alert v-if="missingConfiguration" type="warning" show-icon :message="t('messageNotification.templates.missingConfiguration')">
                 <template #action><a-button type="link" size="small" :disabled="busy || !canConfigure" @click="goConfigure">{{ t('messageNotification.templates.configure') }}</a-button></template>
               </a-alert>
               <div :key="activeKey" class="message-templates__content" :class="{ 'message-templates__content--editing': editing }">
-                <TemplateEditor v-if="editing" ref="contentEditor" :draft="draft" :existing="entry?.existing" :business-mode="!!business" :configs="configs" :config-state="configState" :metadata="metadata" :metadata-state="metadataState" :available-variables="availableVariables" :disabled="!canEdit || saving" @uploading="setUploading" />
-                <TemplateVariablePanel v-if="editing" :draft="draft" :business="business" :variables="availableVariables" :disabled="busy || !contentEditor?.canInsertVariable" @insert="contentEditor?.insertVariable($event)" />
-                <TemplatePreview v-if="hasContent || editing" :draft="draft" :editing="editing" :business="business" :channel="currentChannel" :config="activeConfig" />
+                <TemplateEditor v-if="editing" ref="contentEditor" :draft="draft" :existing="entry?.existing" :business="business" :business-mode="!!business" :configs="configs" :config-state="configState" :metadata="metadata" :metadata-state="metadataState" :available-variables="availableVariables" :disabled="!canEdit || saving" @uploading="setUploading" @configuration="selectConfiguration" />
+                <TemplateVariablePanel v-if="editing" :draft="draft" :business="business" :business-title="business && title" :variables="availableVariables" :disabled="busy || !contentEditor?.canInsertVariable" @insert="contentEditor?.insertVariable($event)" />
+                <TemplatePreview v-if="hasContent || editing" :draft="draft" :editing="editing" :business="business" :channel="currentChannel" :config="activeConfig" :available-variables="availableVariables" />
                 <CloudEmpty v-else class="notification-page__feedback" :description="t('messageNotification.templates.noDefault')" />
               </div>
               <a-alert v-if="saveOutcomeUnknown" type="warning" show-icon :message="t('messageNotification.templates.saveOutcomeUnknown')" />
@@ -104,14 +104,15 @@ import TemplateChannelNavigation from './components/TemplateChannelNavigation.vu
 const TemplateEditor = defineAsyncComponent(() => import('./components/TemplateEditor.vue'))
 const contentEditor = ref<{ insertVariable(id: string): Promise<void>; canInsertVariable: boolean }>()
 const {
-  canManage, selectedTemplateId, businessEnabled, changingBusiness, businessActionState, toggleBusiness,
-  businessLinkPending, businessLinkState, importOptions, channelEnabled, importTemplate,
+  canManage, selectedTemplateId, businessActionState,
+  canFillInsideMail, fillingInsideMail, fillInsideMail,
+  businessLinkPending, businessLinkState, importOptions,
   t, compact, workspace, channels, channelId, templates, configs, listState, configState, channelConfigurationStates, businessTypes, directoryState,
   detailState, activeKey, draft, entry, business, dirty, saving, canSave, canQuery, editing, title, description,
   canAdd, canEdit, canConfigure, busy, uploading, validationMessage, channelOptions, templateOptions,
-  selectedDirectoryKey, listFailure, detailFailure, feedbackState, saveFailure, saveState, confirmation,
+  selectedDirectoryKey, directoryConfigId, listFailure, detailFailure, feedbackState, saveFailure, saveState, confirmation,
   isDefault, canRestoreDefault, missingConfiguration, hasContent, catalogState, metadata, metadataState, availableVariables, saveOutcomeUnknown,
-  currentChannel, activeConfig, setUploading, reload, changeChannel, selectTemplate, createTemplate, save,
+  currentChannel, activeConfig, configurationsByChannel, activeConfigId, templateStatus, setUploading, reload, changeChannel, selectConfiguration, selectTemplate, createTemplate, save,
   startEditing, restoreDefault, requestDiscard, goConfigure, resolveConfirmation,
 } = useTemplatePage()
 </script>
@@ -125,14 +126,29 @@ const {
 .message-templates__channels { flex-shrink: 0; overflow-x: auto; min-width: 0; max-width: 100%; padding-bottom: var(--space-1); }
 .message-templates__detail :deep(.ant-spin-container) { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100%; }
 .message-templates__detail :deep(.ant-spin-container > *) { flex-shrink: 0; }
+.message-templates__detail--editing { overflow: hidden; }
+.message-templates__detail--editing :deep(.ant-spin-container) { height: 100%; min-height: 0; }
+.message-templates__detail--editing .message-templates__content { flex-shrink: 1; }
 .message-templates__mobile-picker { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .message-templates__mobile-picker :deep(.ant-select) { width: 100%; }
 .message-templates__content { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.message-templates__source { min-width: 12rem; max-width: 100%; }
 .message-templates__workspace { container-type: inline-size; }
-.message-templates__content--editing { display: grid; grid-template-columns: minmax(15rem, 1.15fr) minmax(10rem, .55fr) minmax(17rem, 1fr); align-items: start; gap: var(--space-4); }
-@container (max-width: 48rem) { .message-templates__content--editing { grid-template-columns: minmax(0, 1fr) minmax(10rem, .7fr); } .message-templates__content--editing > .template-preview { grid-column: 1 / -1; } }
+.message-templates__content--editing { display: grid; grid-template-columns: minmax(15rem, 1.15fr) minmax(10rem, .55fr) minmax(17rem, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: var(--space-4); min-height: 0; }
+.message-templates__content--editing > .template-editor { min-height: 0; overflow: auto; }
+@container (max-width: 48rem) {
+  .message-templates__detail--editing { overflow: auto; }
+  .message-templates__detail--editing :deep(.ant-spin-container) { height: auto; min-height: 100%; }
+  .message-templates__content--editing { grid-template-columns: minmax(0, 1fr) minmax(10rem, .7fr); grid-template-rows: none; align-items: start; }
+  .message-templates__content--editing > .template-variables { max-height: 28rem; }
+  .message-templates__content--editing > .template-preview { grid-column: 1 / -1; }
+}
+@media (max-width: 62rem) {
+  .message-templates__detail--editing { overflow: auto; }
+  .message-templates__detail--editing :deep(.ant-spin-container) { height: auto; min-height: 100%; }
+  .message-templates__content--editing { grid-template-columns: minmax(0, 1fr) minmax(10rem, .7fr); grid-template-rows: none; align-items: start; }
+  .message-templates__content--editing > .template-variables { max-height: 28rem; }
+  .message-templates__content--editing > .template-preview { grid-column: 1 / -1; }
+}
 @container (max-width: 34rem) { .message-templates__content--editing { grid-template-columns: minmax(0, 1fr); } .message-templates__content--editing > .template-preview { grid-column: auto; } }
-@media (max-width: 62rem) { .message-templates__content--editing { grid-template-columns: minmax(0, 1fr) minmax(10rem, .7fr); } .message-templates__content--editing > .template-preview { grid-column: 1 / -1; } }
 @media (max-width: 40rem) { .message-templates__content--editing { grid-template-columns: minmax(0, 1fr); } .message-templates__content--editing > .template-preview { grid-column: auto; } }
 </style>

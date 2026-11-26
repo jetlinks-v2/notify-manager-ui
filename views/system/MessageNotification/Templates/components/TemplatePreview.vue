@@ -19,7 +19,7 @@
 <script setup lang="ts">
 import { computed, type Component, type PropType } from 'vue'
 import type { NoticeChannelConfig } from '../../../../../api/notice-center'
-import type { NotificationChannel, NotifierConfig } from '../../shared'
+import type { NotificationChannel, NotificationVariable, NotifierConfig } from '../../shared'
 import type { TemplateDraft } from '../model'
 import { useTemplatePreview } from '../hooks/useTemplatePreview'
 import TemplateMessageText from './TemplateMessageText.vue'
@@ -36,6 +36,7 @@ const props = defineProps({
   business: { type: Object as PropType<NoticeChannelConfig>, default: undefined },
   channel: { type: Object as PropType<NotificationChannel>, default: undefined },
   config: { type: Object as PropType<NotifierConfig>, default: undefined },
+  availableVariables: { type: Array as PropType<NotificationVariable[]>, default: undefined },
 })
 const preview = useTemplatePreview(props)
 const { t, parsed, emailDraft, subject, text, providerContent, channelName, summary } = preview
@@ -57,6 +58,8 @@ const channelPreview = computed(() => channelPreviews[preview.kind.value])
 .template-preview__fields { display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); gap: var(--space-2) var(--space-3); margin: var(--space-4); }
 .template-preview__fields dt { color: var(--text-color-secondary); overflow-wrap: anywhere; }
 .template-preview__fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.template-preview--editing .template-preview__canvas { padding: var(--space-4); }
+.template-preview--editing { min-height: 0; }
+.template-preview--editing .template-preview__label { flex: 0 0 auto; }
+.template-preview--editing .template-preview__canvas { min-height: 0; padding: var(--space-4); overflow: auto; }
 @media (max-width: 48rem) { .template-preview__canvas { padding: var(--space-3); } }
 </style>
