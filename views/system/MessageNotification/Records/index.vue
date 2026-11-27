@@ -7,9 +7,9 @@
       <template #headerLeftRender>
         <div class="notification-page__toolbar notification-records__toolbar">
           <ConditionFilter
-            :model-value="terms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
+            v-model="draftTerms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
             :disabled="!interactive" class="notification-records__filter"
-            :placeholder="t('messageNotification.records.searchPlaceholder')" @change="({ terms: value }) => changeTerms(value)"
+            :placeholder="t('messageNotification.records.searchPlaceholder')" @change="commitTerms"
           />
           <div class="notification-page__actions notification-records__actions">
             <SwitchGroup
@@ -87,8 +87,8 @@ import { useRecordsPage } from './useRecordsPage'
 defineOptions({ name: 'MessageNotificationRecords' })
 const {
   t, fields, stateOptions, columns, tableCells,
-  rows, total, state, selected, detailOpen, terms, selectedState, pageIndex, pageSize,
-  interactive, changeTerms, changeState, changePage, load, openDetail, restoreDetailFocus,
+  rows, total, state, selected, detailOpen, draftTerms, selectedState, pageIndex, pageSize,
+  interactive, commitTerms, changeState, changePage, load, openDetail, restoreDetailFocus,
   selectionCount, rowSelection, clearSelection, exportSelected,
 } = useRecordsPage()
 </script>

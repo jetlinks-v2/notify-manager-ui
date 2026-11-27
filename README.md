@@ -647,6 +647,14 @@ Quill 验证（2026-11-12）：统一消息通知回归 **254/254 通过**，其
 
 列表与摘要验证（2026-11-19）：本地 9201 页面已确认邮件行单行省略、悬浮文案及点击打开完整正文，摘要显示四项。运行记录、集成、邮件富文本和模板展示测试（`node --test tests/messageNotification{Records,Integration,EmailRichText,TemplatePresentation}.test.mjs`），69 项通过。中英日通知记录翻译键、定向样式检查和模块构建通过。类型检查仍报修改前的同一批 195 项诊断，重跑命令见上段。
 
+### 通知记录搜索循环修复
+
+归属本模块 `Records/index.vue` 与 `Records/useNotificationRecords.ts`。`ConditionFilter.change.terms` 是已转换的请求条件：如果编码回 `q` 再回显，“包含 / 不包含”会不断追加 `%` 并转义已有反斜杠，触发组件搜索与路由同步循环，使 URL 指数增长。页面现通过 `v-model="draftTerms"` 保留原始编辑条件，搜索确认时提交至路由，路由回显同步编辑模型；列表与统计各自从路由条件转换一次。共享组件契约和后端接口保持既有约定。
+
+验证（2026-11-27）：模块目录执行 `node --test tests/messageNotificationRecords.test.mjs tests/messageNotificationIntegration.test.mjs`，33 项通过，覆盖原始编辑值与查询输出的区别、状态与分页。使用现有 9200 开发服务执行 `SMOKE_PLAYWRIGHT_MODULE="$PWD/../../../ui/node_modules/playwright" node tests/messageNotificationBrowser/recordsSearch.mjs`，真实组件验证包含 / 不包含、百分号、反斜杠、路由恢复与清空，URL 稳定且每次搜索只产生一次路由提交和列表查询；隔离数据验证未连接真实通知服务。用户已确认实际页面搜索恢复正常。浏览器脚本语法与模块差异空白检查通过；无独立 lint 脚本。
+
+在 `runtime-ui/jetlinks-web-core/` 执行 `node --max_old_space_size=16384 ../node_modules/vite/bin/vite.js build --outDir /tmp/notification-search-build -- --module-name notify-manager-ui`，模块构建通过（20.99 秒），保留既有构建告警。在 `runtime-ui/` 执行 `node --max_old_space_size=8192 node_modules/vue-tsc/bin/vue-tsc.js --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json`，仍报告 196 条诊断，本次修改的两个源文件无诊断；未做修改前后的完整类型基线对照，不能宣称全量类型检查通过。修复工作区类型问题后需重跑该命令。已被旧版本写坏的 URL 可删除 `q` 后重新搜索，修复不推断或自动还原其中原始文本。
+
 通知记录列表不展示“业务类型”列。`Records/useRecordsPage.ts` 定义列表列，`Records/index.vue` 已移除对应插槽，横向滚动宽度从 1420 缩减至 1300；筛选、详情、导出与接口字段沿用现有行为，owning module 为 `runtime-ui/modules/notify-manager-ui`。
 
 详情字段与列表共用文案：`Records/useRecordDetail.ts` 的通知渠道使用 `messageNotification.records.field.channel`，`Records/components/RecordDetail.vue` 的发送内容使用 `messageNotification.records.field.notifyMessage`，发送时间与接收人继续复用表格字段键。详情摘要已移除“关联对象”，同步删除不再使用的三语文案键；接口字段、模板名称查询及跳转沿用现有实现。

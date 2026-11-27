@@ -324,6 +324,7 @@ test('the default page selects all and queries real history without a status fil
   assert.equal(walk(mounted.rootNode, node => node.type === 'j-pro-table')[0].props.dataSource[0].id, 'global')
   const filter = walk(mounted.rootNode, node => node.type === 'ConditionFilter')[0]
   assert.equal(filter.props.disabled, false)
+  filter.props['onUpdate:modelValue']([{ column: 'receiver', termType: 'eq', value: 'user@example.org' }])
   filter.props.onChange({ terms: [{ column: 'receiver', termType: 'eq', value: 'user@example.org' }] })
   await flush()
   assert.equal(io.calls.length, 2)
@@ -339,6 +340,28 @@ test('the default page selects all and queries real history without a status fil
   assert.equal(io.calls.length, 3)
   assert.equal(walk(mounted.rootNode, node => node.type === 'a-result')[0].props.title, 'messageNotification.records.feedback.forbidden')
   mounted.unmount()
+})
+
+test('record search commits raw editor values instead of transformed change payloads', async () => {
+  const Page = load(resolve(pageRoot, 'index.vue')).default
+  const mounted = mount(Page)
+  try {
+    await flush()
+    for (const termType of ['like', 'nlike']) {
+      const filter = walk(mounted.rootNode, node => node.type === 'ConditionFilter')[0]
+      const raw = [{ column: 'notifyMessage', termType, value: String.raw`50% C:\logs` }]
+      const before = io.calls.length
+      filter.props['onUpdate:modelValue'](raw)
+      await flush()
+      assert.equal(io.calls.length, before, 'editing alone must not query')
+      const output = codec.buildQueryFilter(raw, fields)
+      filter.props.onChange({ terms: output.terms, filter: output })
+      await flush()
+      assert.equal(io.calls.length, before + 1)
+      assert.equal(codec.decodeConditionFilterQuery(io.route.query.q, fields)[0].value, raw[0].value)
+      assert.deepEqual(io.calls.at(-1).data.terms[0].terms, output.terms)
+    }
+  } finally { mounted.unmount() }
 })
 
 test('route codec, status and pagination produce one request per committed change and round-trip filters', async () => {
@@ -461,7 +484,8 @@ test('record list previews email formatting and opens the full content with focu
   const mounted = mount(Page, {}, adapter)
   await flush()
   const filter = walk(mounted.rootNode, node => node.type === 'ConditionFilter')[0]
-  assert.equal(filter.props['onUpdate:modelValue'], undefined)
+  assert.equal(typeof filter.props['onUpdate:modelValue'], 'function')
+  filter.props['onUpdate:modelValue']([{ column: 'receiver', termType: 'eq', value: 'user@example.org' }])
   filter.props.onChange({ terms: [{ column: 'receiver', termType: 'eq', value: 'user@example.org' }] })
   await flush()
   assert.equal(requests.length, 2)
