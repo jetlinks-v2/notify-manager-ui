@@ -74,8 +74,21 @@ export function smsCredentialsChanged(draft: NotificationObject, saved?: Notific
     || Boolean(draft.secret && draft.secret !== saved.secret)
 }
 
+/** 校验与提交共用地址去空白规则，仅处理副本，保留输入草稿和非地址凭据。 */
+function normalizeChannelAddresses(draft: NotifierConfigPayload): NotifierConfigPayload {
+  const fields = draft.type === 'email' && draft.provider === 'embedded' ? ['host', 'sender', 'username']
+    : ['webhook:http', 'dingTalk:dingTalkRobotWebHook'].includes(`${draft.type}:${draft.provider}`) ? ['url'] : []
+  const configuration = { ...draft.configuration }
+  for (const key of fields) {
+    const value = configuration[key]
+    if (typeof value === 'string') configuration[key] = value.trim()
+  }
+  return { ...draft, configuration }
+}
+
 /** Validate local input before writing and allow an unchanged credential to retain its saved value. */
 export function validateChannelDraft(draft: NotifierConfigPayload, baseline?: NotifierConfig, definition?: ChannelDefinition, clearFields: readonly string[] = []): ChannelValidationIssue[] {
+  draft = normalizeChannelAddresses(draft)
   const issues: ChannelValidationIssue[] = []
   if (!draft.id?.trim()) issues.push({ path: 'id', key: 'required' })
   if (!draft.name.trim()) issues.push({ path: 'name', key: 'required' })
@@ -141,7 +154,7 @@ export function channelConfigPayload(draft: NotifierConfigPayload, baseline?: No
       return { ...row, value }
     })
   }
-  return payload
+  return normalizeChannelAddresses(payload)
 }
 
 function secretPolicy(draft: NotifierConfigPayload, definition: ChannelDefinition | undefined, clearFields: readonly string[]) {

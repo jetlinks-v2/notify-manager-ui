@@ -637,6 +637,10 @@ Quill 验证（2026-11-12）：统一消息通知回归 **254/254 通过**，其
 
 ### 通知记录全局查询
 
+搜索条件同步：本模块 `Records/useRecordsPage.ts` 暂存 `ConditionFilter` 的 `update:modelValue` 原始编辑条件，`Records/index.vue` 在 `change` 确认搜索时将原始条件交给路由。`change.terms` 已完成查询转换，不能回填为编辑值，否则包含 / 不包含搜索会反复转义 `%` 和反斜杠，造成路由与组件循环更新、列表和统计重复请求。路由保存原始值，`Records/useNotificationRecords.ts` 仅在生成请求时调用一次 `buildQueryFilter`，保留现有输入防抖、分页与状态切换。
+
+搜索修复验证：模块目录执行 `node --test tests/messageNotificationRecords.test.mjs tests/messageNotificationIntegration.test.mjs`，36 项通过，新增用例已在旧实现中复现重复转义。隔离浏览器 6 组检查通过，覆盖中文、百分号与反斜杠的包含 / 不包含搜索、连续编辑与确认、状态切换、深链回显、清空和 390px 窄屏；一次有效搜索仅增加一次列表和一次统计读取，状态切换复用统计，页面错误为 0。模块生产构建、定向样式门禁和 `git diff --check` 通过，无独立 lint 脚本。在 `runtime-ui/` 执行 `./node_modules/.bin/vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json`，修改前后均为相同的 196 条既有诊断，忽略行列后无新增或移除。完整类型检查仍未通过，待修复基线后重跑；真实后端查询尚需联调。
+
 `views/system/MessageNotification/Records/presentation.ts#historyTableCells` 为列表生成展示值，空白和单独的横线视为缺省。缺省接收人显示“未指定接收人”，缺省原因显示“无异常”。缺省时间、发送内容和状态复用“未上报”，缺省渠道复用“未配置”。
 
 缺省文案验证（2026-11-19）：本地 9201 的两页通知记录均无单独横线占位，接收人和原因显示对应文案。隔离页面确认已上报的失败原因正常显示。记录、集成、邮件富文本及模板展示测试共 70 项通过。三语资源、定向样式检查及模块构建通过。模块类型检查的 195 项既有诊断与修改前一致，修复基线后重跑下方类型检查命令。
@@ -800,6 +804,10 @@ Webhook 和钉钉群机器人逐行删除复用 `Channels/configuration/deleteCh
 模块目录执行 `node --test tests/messageNotification*.test.mjs`，419 项中 418 项通过，余下一项为已有的 AI 合规告警邮件原型断言。模块生产构建、4 个 Vue 文件的定向样式检查、中英日文案键校验及 `git diff --check` 通过。模块无独立 lint 脚本。按上文 `vue-tsc` 命令复验，仍为原有 195 条诊断。
 
 ### 已配置渠道回显与整表编辑
+
+通知渠道地址处理：本模块 `views/system/MessageNotification/Channels/channelSchema.ts` 在校验和构建保存载荷时统一去除 Webhook、钉钉群机器人 URL 以及邮件 `host`、`sender`、`username` 的首尾空白。新增、编辑和字段保存共用该规则，输入草稿、地址内部字符、密码、签名密钥和请求头沿用现有处理。机器人地址留空时，沿用的已保存地址也会去除首尾空白。
+
+地址处理验证：模块目录执行 `node --test tests/messageNotificationChannels.test.mjs tests/messageNotificationContracts.test.mjs tests/messageNotificationTrial.test.mjs`，122 项通过。复用真实 schema 和 workspace 的临时校验覆盖三类渠道的 6 组新增 / 编辑及字段保存、全空白必填、元数据长度校验、内部字符与凭据保留和机器人原地址沿用。模块生产构建、`git diff --check` 通过，模块无独立 lint 脚本。在 `runtime-ui/` 执行 `./node_modules/.bin/vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json`，改动前后均为相同的 196 项既有诊断，修复基线后需重跑。实际页面与服务商联调未执行。
 
 邮件服务商与 SMTP 选择：`Channels/ChannelConfiguration.vue` 的「常用邮箱」使用 `a-select` 单选下拉框，提供腾讯、阿里、网易、微软和其他五项。同品牌个人邮箱、企业邮箱和云邮件推送合并分组。前四组使用可搜索 SMTP 单选，选项与选中值显示“地址(产品 / 地域)”，括号及其中说明使用次级文字颜色。其他使用 `a-auto-complete`，候选沿用同样格式，仅含其余品牌并允许自定义输入。地址与说明均支持搜索。
 
