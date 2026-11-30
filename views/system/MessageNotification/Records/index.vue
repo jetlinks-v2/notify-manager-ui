@@ -9,7 +9,8 @@
           <ConditionFilter
             :model-value="terms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
             :disabled="!interactive" class="notification-records__filter"
-            :placeholder="t('messageNotification.records.searchPlaceholder')" @change="({ terms: value }) => changeTerms(value)"
+            :placeholder="t('messageNotification.records.searchPlaceholder')"
+            @update:model-value="editingTerms = $event" @change="changeTerms(editingTerms)"
           />
           <div class="notification-page__actions notification-records__actions">
             <SwitchGroup
@@ -86,7 +87,7 @@ import { useRecordsPage } from './useRecordsPage'
 
 defineOptions({ name: 'MessageNotificationRecords' })
 const {
-  t, fields, stateOptions, columns, tableCells,
+  t, fields, editingTerms, stateOptions, columns, tableCells,
   rows, total, state, selected, detailOpen, terms, selectedState, pageIndex, pageSize,
   interactive, changeTerms, changeState, changePage, load, openDetail, restoreDetailFocus,
   selectionCount, rowSelection, clearSelection, exportSelected,
