@@ -10,7 +10,6 @@ import {
   classifyNotificationFailure, NotificationRequestError, resolveNotificationChannel, usesBusinessChannelKey, withNotificationChannel,
   type NotificationChannel, type NotificationFailureKind, type NotifierConfig,
 } from '../../shared'
-import { applyWorkRecipients, isWorkChannel, readWorkRecipients } from '../../shared/workRecipients'
 import { wechatCorpChannel } from '../wechat/templateDefaults'
 import { createChannelMessageTemplate, dingTalkRobotChannel, readTemplateSetup, smsChannel, supportsTemplateSetup, templateSetupIssues } from './templateDefaults'
 
@@ -52,6 +51,7 @@ export async function fillMessageTemplates(
   channel: NotificationChannel,
   active: () => boolean,
   translate: PrototypeTranslate,
+  onFailure: (error: unknown) => void = () => {},
 ): Promise<TemplateFillResult> {
   const result: TemplateFillResult = { created: 0, skipped: 0, failed: [], unknown: false }
   const values = readTemplateSetup(channel.id, config.configuration)
@@ -59,7 +59,6 @@ export async function fillMessageTemplates(
   const channelProvider = channelProviderFor(channel)
   const keyed = usesBusinessChannelKey(channel.id)
   let directory: NoticeChannelConfig[]
-  let recipients: ReturnType<typeof readWorkRecipients>
   let configurationName: string | undefined
   try {
     const saved = await api.getConfig(config.id)
@@ -70,10 +69,10 @@ export async function fillMessageTemplates(
       throw new NotificationRequestError('error')
     }
     if (!active()) return result
-    recipients = isWorkChannel(channel.id) ? readWorkRecipients(saved.configuration) : undefined
     configurationName = channel.multipleConfigurations ? saved.name?.trim() : undefined
     directory = await api.queryTemplateDirectory()
   } catch (error) {
+    onFailure(error)
     result.loadFailure = classifyNotificationFailure(error)
     return result
   }
@@ -131,6 +130,7 @@ export async function fillMessageTemplates(
         try {
           smsContent = await api.getSmsTemplateContent(config.id, values.code.trim(), values.signName.trim())
         } catch (error) {
+          onFailure(error)
           result.loadFailure = classifyNotificationFailure(error)
           break
         }
@@ -142,7 +142,7 @@ export async function fillMessageTemplates(
       }
       const defaults = smsContent === undefined ? values : { ...values, message: smsContent }
       const template = createChannelMessageTemplate(business, channel, config.id, defaults, translate)
-      const base: NoticeChannelTemplateItem = {
+      const item: NoticeChannelTemplateItem = {
         channel: {
           providerId: business.id,
           name: channelName,
@@ -160,7 +160,6 @@ export async function fillMessageTemplates(
         template: { ...template },
       }
 
-      const item = recipients && isWorkChannel(channel.id) ? applyWorkRecipients(base, channel.id, recipients) : base
       const insideMail = business.id ? undefined : await (insideMailRequest ??= api.queryInsideMailChannel())
       if (!active()) break
       writing = true
@@ -186,6 +185,7 @@ export async function fillMessageTemplates(
       }
       result.created += 1
     } catch (error) {
+      onFailure(error)
       result.failed.push(business?.name || code)
       // A timeout or malformed save response can follow a committed write. Only retry after fresh reads.
       if (writing && !hasDefiniteSaveRejection(error)) {

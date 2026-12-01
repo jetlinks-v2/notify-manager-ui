@@ -46,7 +46,7 @@
                 <p>{{ help.description }}</p>
               </div>
               <div v-if="multipleConfigurations || (configurationVisible && trialSupported)" class="notification-page__actions">
-                <j-permission-button v-if="multipleConfigurations" type="primary" :has-permission="[notificationPermissions.channels.add]" :disabled="!configurationCanAdd" @click="configurationList.add"><template #icon><PlusOutlined aria-hidden="true" /></template>{{ t(isRobot ? 'messageNotification.channels.robot.add' : 'messageNotification.channels.add') }}</j-permission-button>
+                <j-permission-button v-if="multipleConfigurations" type="primary" placement="left" :has-permission="[notificationPermissions.channels.add]" :disabled="!configurationCanAdd" @click="configurationList.add"><template #icon><PlusOutlined aria-hidden="true" /></template>{{ t(isRobot ? 'messageNotification.channels.robot.add' : 'messageNotification.channels.add') }}</j-permission-button>
                 <j-permission-button v-else :has-permission="[notificationPermissions.channels.action]" :disabled="!canTrial || operationBusy" @click="showSend"><template #icon><SendOutlined aria-hidden="true" /></template>{{ t('messageNotification.channels.test') }}</j-permission-button>
               </div>
             </header>
@@ -86,7 +86,7 @@
                   <ChannelHelp :key="`${channelId}:${entry?.key || ''}`" :model="help" :active-section="activeHelpSection" :focus-version="helpFocusVersion" />
                 </div>
               </div>
-              <StickyActionBar v-if="!multipleConfigurations && entry && canEdit" position="inline" class="notification-page__footer notification-channels__footer">
+              <StickyActionBar v-if="!multipleConfigurations && entry" position="inline" class="notification-page__footer notification-channels__footer">
                 <j-permission-button type="primary" :has-permission="[entry.isNew ? notificationPermissions.channels.add : notificationPermissions.channels.update]" :loading="busy || fillingTemplates" :disabled="(!entry.isNew && !dirty) || !canEdit || operationBusy || templateSetupModel.saveBlocked" @click="save">{{ t(templateSetupModel.saveCredentialsFirst ? 'messageNotification.channels.templateSetup.saveCredentials' : 'messageNotification.common.save') }}</j-permission-button>
               </StickyActionBar>
             </template>
