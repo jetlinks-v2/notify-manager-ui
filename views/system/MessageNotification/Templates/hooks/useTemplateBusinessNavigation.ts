@@ -11,7 +11,8 @@ const queryValue = (value: LocationQuery[string]) => typeof value === 'string' ?
 export function useTemplateBusinessNavigation(query: Ref<LocationQuery>, businessTypes: Ref<NoticeChannelConfig[]>, directoryState: Ref<NotificationLoadState>, channels?: Ref<NotificationChannel[]>) {
   const topic = computed(() => queryValue(query.value.business) || queryValue(query.value.topicProvider) || queryValue(query.value.aiAlarmType))
   const firstAlarm = computed(() => !topic.value && !queryValue(query.value.templateId) && queryValue(query.value.businessSelection) === 'first-alarm')
-  const requested = computed(() => firstAlarm.value || !!topic.value || !queryValue(query.value.templateId) && !!queryValue(query.value.channelProvider))
+  // channelProvider 只定位通知渠道，空业务入口继续沿用目录默认选择。
+  const requested = computed(() => firstAlarm.value || !!topic.value)
   const businesses = computed(() => {
     // 渠道入口按目录顺序选择首个告警，使用返回的记录身份区分同一业务的资产范围。
     if (firstAlarm.value) return businessTypes.value.filter(item => item.provider?.startsWith('alarm-') || ['aiComplianceAlarm', 'aiSecurityAlarm'].includes(item.provider || '')).slice(0, 1)
