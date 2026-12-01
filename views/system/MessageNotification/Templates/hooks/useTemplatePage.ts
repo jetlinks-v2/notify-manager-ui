@@ -103,7 +103,8 @@ export function useTemplatePage() {
     if (!initialized.value || directory.directoryState.value === 'loading' || fillingInsideMail.value) return
     const current = ++revision
     const requested = businessNavigation.requested.value
-    const channel = requested ? businessNavigation.channel.value : queryText(route.query.channel) || navigation.value.channel || channels.value[0]?.id || ''
+    const channel = requested || queryText(route.query.channelProvider) ? businessNavigation.channel.value
+      : queryText(route.query.channel) || navigation.value.channel || channels.value[0]?.id || ''
     const requestedTemplate = navigation.value.templateId || ''
     const requestedConfig = navigation.value.configId || ''
     const businesses = directory.businessTypes.value

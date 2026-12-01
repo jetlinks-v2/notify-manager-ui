@@ -600,7 +600,11 @@ Quill 验证（2026-11-12）：统一消息通知回归 **254/254 通过**，其
 
 #### 业务入口与个人订阅联动
 
-- `hooks/useTemplateBusinessNavigation.ts` 同时识别 `business`、`topicProvider`、`channelProvider` 与 AI 告警会话参数，优先按实际记录 ID 定位。相同业务代码对应多个资产范围时要求选择具体记录；业务缺失、无权或绑定丢失不回退到其他模板。渠道入口的 `businessSelection=first-alarm` 只在首次落地使用，随后固定实际告警身份。
+个人中心渠道入口：`topicProvider` 为空、仅带 `channel/channelProvider` 的“去配置”链接按对应渠道打开，并沿用目录默认业务选择。`Templates/hooks/useTemplateBusinessNavigation.ts` 仅将真实业务参数或 `businessSelection=first-alarm` 视为业务定位，`useTemplatePage.ts` 独立保留渠道选择，避免把空业务误报为“当前模板能力不可用”。具体业务缺失、重复资产范围及无权限仍按原有规则反馈；未修改 core、后端接口、菜单或保存逻辑。
+
+入口修复验证：模块内 `node --test tests/messageNotificationTemplates.test.mjs tests/messageNotificationIntegration.test.mjs` 为 65/66 通过，其中 56 项模板测试全部通过，覆盖原始短信链接、六类仅带渠道的入口、查询权限、具体业务和独立模板。集成检查的菜单初始化用例因 `initDashboardButtons is not defined` 失败，在本次两个 hook 的 HEAD 源码快照下同样复现。从 `runtime-ui/` 执行 `node --max-old-space-size=8192 node_modules/vue-tsc/bin/vue-tsc.js --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json`，修改前后均为相同的 197 条既有诊断；完整类型检查未通过。按下节模块构建命令、输出至 `/tmp/notify-sms-navigation-build`，构建通过（11,394 个模块，58.75 秒），保留分块等既有告警；`git diff --check` 通过。无独立 lint 脚本，未修改 Vue 或样式。9200 实际登录态已用原始空业务短信链接确认默认选中设备告警并显示短信预览，未保存业务数据或发送通知。
+
+- `hooks/useTemplateBusinessNavigation.ts` 识别 `business`、`topicProvider` 与 AI 告警会话中的业务身份，优先按实际记录 ID 定位；`channel/channelProvider` 只负责渠道选择。相同业务代码对应多个资产范围时要求选择具体记录；业务缺失、无权或绑定丢失不回退到其他模板。渠道入口的 `businessSelection=first-alarm` 只在首次落地使用，随后固定实际告警身份。
 - 占位业务首次保存即创建启用业务。编辑模板时沿用已有的渠道状态、订阅人关系变量和渠道授权。
 - 历史独立模板可作为当前业务的内容来源，`useTemplateWorkspace.ts#importTemplate` 保留当前托管目标 ID，不覆盖历史源记录。新建独立邮件仍可选择 `shared/builtinEmailTemplates.ts` 中的内置内容，预览样例和 `builtinKey` 不进入保存载荷。
 - 只读账号可以查询独立模板，但不请求要求保存权限的 `/notify/channel/all-for-save`。个人中心沿用 `/notify/channel/all` 与个人订阅接口判断可用性，表头“去配置”按真实业务记录导航；模板菜单新增 / 编辑动作保留 `notify-channel:query/save` 映射。部署后需要同步菜单并刷新角色登录态。
