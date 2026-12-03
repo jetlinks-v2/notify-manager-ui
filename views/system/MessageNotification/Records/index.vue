@@ -7,7 +7,7 @@
       <template #headerLeftRender>
         <div class="notification-page__toolbar notification-records__toolbar">
           <ConditionFilter
-            :model-value="terms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
+            v-model="draftTerms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
             :disabled="!interactive" class="notification-records__filter"
             :placeholder="t('messageNotification.records.searchPlaceholder')"
             @update:model-value="editingTerms = $event" @change="changeTerms(editingTerms)"

@@ -81,6 +81,9 @@ export function useNotificationRecords(fields: Ref<ConditionFilterField[]>) {
     const decoded = decodeConditionFilterQuery(route.query.q, fields.value)
     return navigation.value.state ? replaceHistoryState(decoded, navigation.value.state) : decoded
   })
+  // 编辑模型保留原始值；change 中的请求条件已转义，回填路由会形成重复搜索循环。
+  const draftTerms = shallowRef(terms.value)
+  watch(terms, value => { draftTerms.value = value })
   const selectedState = computed(() => selectedHistoryState(terms.value))
   const query = computed(() => buildHistoryQuery(buildQueryFilter(terms.value, fields.value).terms, navigation.value, pageIndex.value, pageSize.value))
   const records = createNotificationRecordsController(adapter, hasPerm, query)
@@ -97,6 +100,10 @@ export function useNotificationRecords(fields: Ref<ConditionFilterField[]>) {
     void router.replace({ query: { ...next, state: selectedHistoryState(value) || 'all', q: encodeConditionFilterQuery(value, fields.value) || undefined, page: undefined } })
   }
 
+  function commitTerms() {
+    changeTerms(draftTerms.value)
+  }
+
   function changeState(value: string | number) {
     const state = value === selectedState.value || value === 'all' ? undefined : value as NotifyState
     changeTerms(replaceHistoryState(terms.value, state))
@@ -106,5 +113,5 @@ export function useNotificationRecords(fields: Ref<ConditionFilterField[]>) {
     void router.replace({ query: { ...route.query, page: String(size === pageSize.value ? page : 1), size: String(size) } })
   }
 
-  return { ...records, ...statistics, selectionScope, terms, selectedState, pageIndex, pageSize, interactive, changeTerms, changeState, changePage }
+  return { ...records, ...statistics, selectionScope, terms, draftTerms, selectedState, pageIndex, pageSize, interactive, changeTerms, commitTerms, changeState, changePage }
 }

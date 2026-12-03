@@ -526,6 +526,41 @@ const business = (provider = 'scene', templateId = 'second', channelProvider = '
   channels: templateId ? [{ channelProvider, channelConfiguration: { templateId } }] : [],
 })
 
+test('personal settings channel links with no business open the matching channel on the default business', async () => {
+  const queries = [
+    { channel: 'sms:aliyunSms', topicProvider: '', channelProvider: 'notifier-sms' },
+    ...Object.entries(channelProviders).map(([type, providers]) => ({ channelProvider: `notifier-${type}`, expectedChannel: `${type}:${providers[0].id}` })),
+  ]
+  for (const { expectedChannel = 'sms:aliyunSms', ...query } of queries) {
+    const current = await mountTemplatePage(query, () => true, {
+      queryTemplateDirectory: async () => [business('alarm-device', '')],
+      queryTemplates: async () => ({ data: [] }),
+    })
+    try {
+      assert.equal(current.page.channelId.value, expectedChannel)
+      assert.equal(current.page.business.value.id, 'id-alarm-device')
+      assert.equal(current.page.detailState.value, 'ready')
+      assert.equal(current.page.detailFailure.value, false)
+      assert.equal(current.page.businessLinkPending.value, false)
+    } finally { current.close() }
+  }
+})
+
+test('channel-only links do not require business management permission or read the business directory', async () => {
+  let directoryReads = 0
+  const current = await mountTemplatePage({ channel: 'sms:aliyunSms', topicProvider: '', channelProvider: 'notifier-sms' },
+    code => ![shared.notificationPermissions.templates.add, shared.notificationPermissions.templates.update].includes(code), {
+      queryTemplateDirectory: async () => { directoryReads++; return [] },
+      queryTemplates: async () => ({ data: [] }),
+    })
+  try {
+    assert.equal(current.page.channelId.value, 'sms:aliyunSms')
+    assert.equal(current.page.businessLinkPending.value, false)
+    assert.equal(current.page.detailFailure.value, false)
+    assert.equal(directoryReads, 0)
+  } finally { current.close() }
+})
+
 test('business entry resolves the actual bound template/provider and preserves its topic and return context', async () => {
   const current = await mountTemplatePage({ topicProvider: 'scene', channelProvider: 'notifier-dingTalk', q: 'kept' }, () => true, {
     queryAllConfigs: async () => [
