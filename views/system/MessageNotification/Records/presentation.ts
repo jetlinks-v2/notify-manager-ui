@@ -14,10 +14,15 @@ export function historyChannelIcon(type: NotificationEnum | undefined): string {
   return icons[notificationEnumValue(type)] || 'NotificationOutlined'
 }
 
-/** Preserve backend EnumDict text; translate only known raw state values. */
+const defaultChineseStateTexts = new Set(['成功', '发送成功', '失败', '发送失败', '重试中', '取消', '已取消'])
+
+/** Preserve custom backend EnumDict text; localize known raw/default Chinese state values. */
 export function historyStateLabel(value: NotificationEnum | undefined, t: Translate): string {
-  if (typeof value === 'object' && value?.text) return value.text
   const state = notificationEnumValue(value)
+  const rawText = typeof value === 'object' ? value?.text?.trim() : undefined
+  if (rawText && !(notificationStates.includes(state as typeof notificationStates[number]) && defaultChineseStateTexts.has(rawText))) {
+    return rawText
+  }
   return notificationStates.includes(state as typeof notificationStates[number])
     ? t(`messageNotification.records.state.${state}`) : notificationEnumText(value) || '—'
 }

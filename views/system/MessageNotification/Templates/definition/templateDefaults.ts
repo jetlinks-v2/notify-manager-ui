@@ -176,12 +176,12 @@ function sampleText(key: string, params: Record<string, unknown> = {}): string {
 /** 样例只交给预览渲染，永不进入默认模板、变量 defaultValue 或保存 payload。 */
 export function prototypePreviewExamples(business?: NoticeChannelConfig, translate?: PrototypeTranslate): Record<string, string> {
   const code = business?.provider
-  const typeText = (value: 'device' | 'aiTaskMediaTarget' | 'mediaChannel') => {
-    const key = `NoticeCenter.template.sample.type.${value}`
-    const translated = translate?.(key)
-    return translated && translated !== key ? translated : sampleText(key)
+  const resolveSample = (key: string, params: Record<string, unknown> = {}) => {
+    const translated = translate?.(key, params)
+    return translated && translated !== key ? translated : sampleText(key, params)
   }
-  const values = alarmPreviewValues(sampleText, code === 'alarm-device-relieve' ? 'relieve' : 'trigger')
+  const typeText = (value: 'device' | 'aiTaskMediaTarget' | 'mediaChannel') => resolveSample(`NoticeCenter.template.sample.type.${value}`)
+  const values = alarmPreviewValues(resolveSample, code === 'alarm-device-relieve' ? 'relieve' : 'trigger')
   let selected: Record<string, unknown>
   if (code === 'alarm-device' || code === 'alarm-device-relieve') {
     const deviceType = typeText('device')

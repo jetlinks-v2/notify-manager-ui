@@ -7,7 +7,7 @@
     <p>{{ model.overview }}</p>
     <h4 v-if="model.sections.length">{{ t('messageNotification.channels.document.configuration') }}</h4>
     <section v-for="(section, index) in model.sections" :key="section.id" class="channel-help__section" :class="{ 'channel-help__section--active': activeSection === section.id }" :data-help-section="section.id" :aria-current="activeSection === section.id ? 'true' : undefined">
-      <h5>{{ index + 1 }}、{{ section.title }}</h5>
+      <h5>{{ index + 1 }}{{ listSeparator }}{{ section.title }}</h5>
       <template v-for="(block, blockIndex) in section.blocks" :key="blockIndex">
         <p v-if="block.type === 'text'">{{ block.text }}</p>
         <figure v-else-if="channelHelpImages[block.image]" class="channel-help__image" :style="{ aspectRatio: `${channelHelpImages[block.image].width} / ${channelHelpImages[block.image].height}` }">
@@ -19,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, type PropType } from 'vue'
+import { computed, ref, type PropType } from 'vue'
 import { Image } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import type { ChannelHelpModel } from './channelHelp'
@@ -30,7 +30,8 @@ const props = defineProps({
   activeSection: { type: String, default: undefined },
   focusVersion: { type: Number, default: 0 },
 })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const listSeparator = computed(() => String(locale.value || 'zh').startsWith('zh') ? '、' : '. ')
 const container = ref<HTMLElement>()
 useChannelHelpNavigation(container, props)
 </script>
