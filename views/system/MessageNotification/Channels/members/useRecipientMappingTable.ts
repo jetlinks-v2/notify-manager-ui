@@ -48,7 +48,7 @@ export function useRecipientMappingTable(work: WorkRecipientsWorkspace) {
   const columns = computed(() => [
     { dataIndex: 'label', title: platformTitle.value, width: '30%', scopedSlots: !isDepartment.value },
     { dataIndex: 'external', title: externalTitle.value, scopedSlots: true },
-    { dataIndex: 'status', title: t('messageNotification.members.status'), width: 112, scopedSlots: true },
+    { dataIndex: 'status', title: t('messageNotification.members.status'), width: 130, scopedSlots: true },
     { dataIndex: 'action', title: t('messageNotification.members.actions'), width: 180, scopedSlots: true },
   ])
   const counts = computed(() => {

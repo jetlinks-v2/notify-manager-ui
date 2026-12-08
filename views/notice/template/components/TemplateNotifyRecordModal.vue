@@ -142,7 +142,7 @@ const columns = computed(() => [
     title: $t('NoticeCenter.template.record.state'),
     dataIndex: 'state',
     key: 'state',
-    width: 120,
+    width: 130,
     scopedSlots: true,
     search: stateSearchConfig.value,
   },

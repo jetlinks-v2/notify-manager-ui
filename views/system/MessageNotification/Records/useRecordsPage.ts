@@ -24,7 +24,7 @@ export function useRecordsPage() {
     { title: t('messageNotification.records.field.channel'), dataIndex: 'channel', key: 'channel', scopedSlots: true, width: 140 },
     { title: t('messageNotification.records.field.receiver'), dataIndex: 'receiver', key: 'receiver', scopedSlots: true, ellipsis: true, width: 180 },
     { title: t('messageNotification.records.field.notifyMessage'), dataIndex: 'notifyMessage', key: 'notifyMessage', scopedSlots: true, ellipsis: true },
-    { title: t('messageNotification.records.field.state'), dataIndex: 'state', key: 'state', scopedSlots: true, width: 100 },
+    { title: t('messageNotification.records.field.state'), dataIndex: 'state', key: 'state', scopedSlots: true, width: 130 },
     { title: t('messageNotification.records.field.errorMessage'), dataIndex: 'errorMessage', key: 'errorMessage', scopedSlots: true, ellipsis: true, width: 220 },
     { title: t('messageNotification.records.field.action'), dataIndex: 'action', key: 'action', scopedSlots: true, fixed: 'right', width: 100 },
   ])
