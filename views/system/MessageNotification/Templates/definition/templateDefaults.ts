@@ -226,6 +226,7 @@ const channels: Record<string, string> = {
   'weixin:corpMessage': '企业微信工作通知',
   'voice:aliyun': '语音',
   'sms:aliyunSms': '短信',
+  'telegram:bot': 'Telegram',
   'webhook:http': 'Webhook',
 }
 
@@ -331,7 +332,8 @@ export function createPrototypeTemplate(
   const available = availableVariables(code, variables, translate)
   const content = buildPrototypeContent(code, mappedTokens(code, available), translate)
   let template: NotificationObject
-  if (channel.type === 'email') template = { subject: content.subject, text: content.email, sendTo: [], attachments: [] }
+  if (channel.type === 'telegram' && channel.provider === 'bot') template = { chatId: '', text: `${content.title}\n${content.body}` }
+  else if (channel.type === 'email') template = { subject: content.subject, text: content.email, sendTo: [], attachments: [] }
   else if (channel.provider === 'dingTalkRobotWebHook') template = {
     messageType: 'markdown', markdown: { title: content.title, text: `#### ${content.title}\n${content.markdown}` },
   }

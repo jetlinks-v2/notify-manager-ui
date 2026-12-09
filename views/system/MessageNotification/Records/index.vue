@@ -7,7 +7,7 @@
       <template #headerLeftRender>
         <div class="notification-page__toolbar notification-records__toolbar">
           <ConditionFilter
-            v-model="draftTerms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
+            :model-value="terms" :fields="fields" :common-fields="['notifyMessage', 'receiver', 'bizType', 'notifyType', 'notifyTime']"
             :disabled="!interactive" class="notification-records__filter"
             :placeholder="t('messageNotification.records.searchPlaceholder')"
             @update:model-value="editingTerms = $event" @change="changeTerms(editingTerms)"
@@ -24,7 +24,7 @@
         </div>
       </template>
       <template #notifyTime="row">{{ tableCells.get(row.id)?.notifyTime }}</template>
-      <template #channel="row"><span class="notification-records__channel"><AIcon :type="tableCells.get(row.id)?.channelIcon" aria-hidden="true" />{{ tableCells.get(row.id)?.channel }}</span></template>
+      <template #channel="row"><span class="notification-records__channel"><IconValueView :value="tableCells.get(row.id)?.channelIcon" :size="16" />{{ tableCells.get(row.id)?.channel }}</span></template>
       <template #errorMessage="row"><span :title="tableCells.get(row.id)?.reason">{{ tableCells.get(row.id)?.reason }}</span></template>
       <template #state="row"><j-badge-status class="notification-records__status" :text="tableCells.get(row.id)?.stateLabel" :status="tableCells.get(row.id)?.state" :status-names="{ success: 'success', error: 'error', retrying: 'processing', cancel: 'default' }" /></template>
       <template #receiver="row"><span :title="tableCells.get(row.id)?.receiver">{{ tableCells.get(row.id)?.receiver }}</span></template>
@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import ConditionFilter from '@jetlinks-web-core/components/ConditionFilter'
 import { notificationPermissions } from '../shared'

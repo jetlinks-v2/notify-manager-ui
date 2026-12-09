@@ -13,6 +13,20 @@ export interface ChannelHelpGuide {
 }
 
 export const channelHelpGuides: Record<string, ChannelHelpGuide> = {
+  'telegram:bot': {
+    kind: 'telegram',
+    link: { labelKey: 'messageNotification.channel.telegram', href: 'https://core.telegram.org/bots/features#botfather' },
+    sections: [
+      { id: 'botToken', fields: ['botToken'], titleKey: 'messageNotification.telegram.botToken',
+        blocks: [{ type: 'text', key: 'messageNotification.telegram.botTokenHint' }] },
+      { id: 'chatId', fields: ['chatId'], titleKey: 'messageNotification.telegram.chatId',
+        blocks: [{ type: 'text', key: 'messageNotification.telegram.chatIdHint' }] },
+      { id: 'messageThreadId', fields: ['messageThreadId'], titleKey: 'messageNotification.telegram.messageThreadId',
+        blocks: [{ type: 'text', key: 'messageNotification.telegram.threadHint' }] },
+      { id: 'delivery', fields: [], titleKey: 'messageNotification.telegram.delivery',
+        blocks: [{ type: 'text', key: 'messageNotification.telegram.deliveryHint' }] },
+    ],
+  },
   "weixin:corpMessage": {
     "kind": "weixin",
     "sections": [

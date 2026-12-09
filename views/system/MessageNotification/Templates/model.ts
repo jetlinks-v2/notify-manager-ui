@@ -6,6 +6,7 @@ import {
 import { getByPath, normalizeTemplateBeforeSubmit } from '../../../notice/template/hooks/noticeTemplateFormModel'
 import { hasEmailBodyContent, toEmailBodyHtml } from './definition/emailTemplateContent'
 import { variablesForTemplateSave } from './variables/definitions'
+import { normalizeTelegramTemplate, telegramTemplateIssue } from '../shared/telegram'
 
 export interface TemplateDraft {
   builtinKey?: string
@@ -85,6 +86,12 @@ export function attachmentToUploadFile(attachment: NotificationAttachment, index
 /** Apply existing provider conversions without leaking editor aliases or discarding extension fields. */
 function normalizeProviderContent(draft: TemplateDraft, content: NotificationObject): NotificationObject {
   if (!resolveNotificationChannel(draft.type, draft.provider)) return content
+  if (draft.type === 'telegram' && draft.provider === 'bot') {
+    const result = normalizeTelegramTemplate(content)
+    const issue = telegramTemplateIssue(result)
+    if (issue) throw new TemplateValidationError(issue)
+    return result
+  }
   const source = cloneNotificationValue(content)
   if (isEmailDraft(draft)) source.message = content.text
   if (draft.type === 'sms' && draft.provider === 'aliyunSms') {

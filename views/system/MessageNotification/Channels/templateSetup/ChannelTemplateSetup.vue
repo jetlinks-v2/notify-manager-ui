@@ -1,6 +1,11 @@
 <template>
   <section v-if="showFields || showFeedback" class="channel-template-setup" :aria-label="t(showFields ? prefix + 'title' : 'messageNotification.templates.title')">
-    <h3 v-if="showFields && model.fields[0]?.key !== 'agentId'" class="channel-template-setup__title">{{ t(prefix + 'title') }}</h3>
+    <h3 v-if="showFields && model.fields[0]?.key !== 'agentId'" class="channel-template-setup__title">
+      {{ t(prefix + 'title') }}
+      <a-tooltip :title="t(prefix + 'hint')" :trigger="['hover', 'focus']">
+        <QuestionCircleOutlined class="channel-template-setup__help" tabindex="0" :aria-label="t(prefix + 'hint')" />
+      </a-tooltip>
+    </h3>
     <p v-if="showFields && model.saveCredentialsFirst" class="channel-template-setup__hint">{{ t(prefix + 'saveCredentialsHint') }}</p>
     <a-alert v-else-if="showFields && smsOptionsFeedback.length" type="warning" show-icon>
       <template #message><div v-for="message in smsOptionsFeedback" :key="message">{{ message }}</div></template>
@@ -38,6 +43,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { InlineEditForm, type InlineEditGroup, type InlineEditMessages } from '@jetlinks-web-core/components/InlineEditForm'
 import type { ChannelTemplateSetupModel } from './useChannelTemplateSetup'
 
@@ -67,7 +73,7 @@ const smsOptionsFeedback = computed(() => {
 const groups = computed<InlineEditGroup[]>(() => [{
   key: 'message-template',
   fields: props.model.fields.map(field => ({
-    key: field.key, label: t(field.labelKey), editor: field.editor, maxLength: field.maxLength, required: true, fullWidth: true,
+    key: field.key, label: t(field.labelKey), editor: field.editor, maxLength: field.maxLength, required: !field.optional, fullWidth: true,
     value: field.value, initialValue: field.value, error: field.error ? t(field.error) : undefined,
     options: field.options?.map(option => ({
       value: String(option.value), label: option.labelKey ? t(option.labelKey) : option.label || String(option.value),
@@ -93,7 +99,8 @@ const showFeedback = computed(() => props.mode !== 'fields' && !!(summary.value 
 
 <style scoped>
 .channel-template-setup { display: grid; gap: var(--space-3); min-width: 0; max-width: 55rem; margin-top: var(--space-5); }
-.channel-template-setup__title { margin: 0; color: var(--jet-theme-text-title); font-size: var(--fs-14); font-weight: 500; }
+.channel-template-setup__title { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--jet-theme-text-title); font-size: var(--fs-14); font-weight: 500; }
+.channel-template-setup__help { color: var(--text-color-secondary); cursor: help; }
 .channel-template-setup__hint { margin: 0; color: var(--text-color-secondary); font-size: var(--fs-12); }
 .channel-template-setup__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .channel-template-setup__status { overflow-wrap: anywhere; }

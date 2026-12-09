@@ -56,7 +56,7 @@ test.beforeEach(() => {
 })
 
 test('catalog distinguishes real providers and excludes unverified inbox/business mappings', () => {
-  assert.equal(new Set(notificationChannels.map(channel => channel.id)).size, 7)
+  assert.equal(new Set(notificationChannels.map(channel => channel.id)).size, 8)
   assert.equal(resolveNotificationChannel({ value: 'email', text: '邮件' }, 'embedded').id, 'email:embedded')
   assert.equal(resolveNotificationChannel('weixin', 'robot'), undefined)
   assert.equal(resolveNotificationChannel('inbox', 'embedded'), undefined)
