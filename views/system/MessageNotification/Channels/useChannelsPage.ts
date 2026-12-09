@@ -125,7 +125,8 @@ export function useChannelsPage() {
   })
   const configurationDeleteMessage = computed(() => {
     const key = workspace.canCleanTemplates.value ? 'messageNotification.channels.deleteCleanup.confirm'
-      : configurationList.isRobot.value ? 'messageNotification.channels.robot.deleteMessage' : 'messageNotification.channels.webhook.deleteMessage'
+      : configurationList.isRobot.value ? 'messageNotification.channels.robot.deleteMessage'
+        : channel.value?.type === 'webhook' ? 'messageNotification.channels.webhook.deleteMessage' : 'messageNotification.channels.configuration.deleteMessage'
     return t(key, { name: configurationList.deleteTarget.value?.name ?? '' })
   })
   const canFillConfigurationTemplates = computed(() => canFillTemplates.value && permissions.update.value)

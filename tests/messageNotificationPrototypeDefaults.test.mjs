@@ -382,3 +382,20 @@ test('Webhook 保留扩展字段且上下文请求体模式不提交过时的自
   assert.equal(payload.template.providerExtra, true)
   assert.equal(payload.template.method, 'POST')
 })
+
+test('Telegram default content and reset preserve its configured Chat ID and topic', () => {
+  const prototype = create('alarm-device', 'telegram:bot')
+  assert.equal(prototype.type, 'telegram')
+  assert.equal(prototype.provider, 'bot')
+  assert.equal(typeof prototype.template.text, 'string')
+  assert.equal(prototype.template.chatId, '')
+  assert.ok(prototype.template.text.includes('${detail.targetName}'))
+  const { restoreBusinessDefaultDraft } = load(resolve(templates, 'workspace/businessTemplates.ts'))
+  const draft = model.createTemplateDraft({ ...prototype, id: 'real-template', configId: 'real-bot',
+    template: { chatId: '-1001234567890123456', text: 'Changed', messageThreadId: 17 } })
+  const restored = restoreBusinessDefaultDraft(draft, prototype)
+  const content = model.buildTemplatePayload(restored).template
+  assert.equal(content.chatId, '-1001234567890123456')
+  assert.equal(content.messageThreadId, 17)
+  assert.equal(content.text, prototype.template.text)
+})

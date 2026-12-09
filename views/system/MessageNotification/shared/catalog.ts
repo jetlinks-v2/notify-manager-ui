@@ -29,6 +29,7 @@ export const notificationChannels: readonly NotificationChannel[] = [
   { id: 'voice:aliyun', type: 'voice', provider: 'aliyun', labelKey: 'messageNotification.channel.voice', group: 'telephone', secretFields: ['secret'] },
   { id: 'sms:aliyunSms', type: 'sms', provider: 'aliyunSms', labelKey: 'messageNotification.channel.sms', group: 'telephone', secretFields: ['secret'] },
   { id: 'webhook:http', type: 'webhook', provider: 'http', labelKey: 'messageNotification.channel.webhook', group: 'integration', secretFields: [], multipleConfigurations: true },
+  { id: 'telegram:bot', type: 'telegram', provider: 'bot', labelKey: 'messageNotification.channel.telegram', group: 'instant', secretFields: ['botToken'], multipleConfigurations: true },
 ]
 
 /** 通知渠道与消息模板共用类型和提供商的导航文案。 */

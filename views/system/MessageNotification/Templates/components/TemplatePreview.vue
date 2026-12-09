@@ -29,6 +29,7 @@ import WechatTemplatePreview from './channels/WechatTemplatePreview.vue'
 import VoiceTemplatePreview from './channels/VoiceTemplatePreview.vue'
 import SmsTemplatePreview from './channels/SmsTemplatePreview.vue'
 import WebhookTemplatePreview from './channels/WebhookTemplatePreview.vue'
+import TelegramTemplatePreview from './channels/TelegramTemplatePreview.vue'
 
 const props = defineProps({
   draft: { type: Object as PropType<TemplateDraft>, required: true },
@@ -43,6 +44,7 @@ const { t, parsed, emailDraft, subject, text, providerContent, channelName, summ
 const channelPreviews: Record<string, Component> = {
   email: EmailTemplatePreview, dingTalk: DingTalkTemplatePreview, robot: DingTalkTemplatePreview,
   wechat: WechatTemplatePreview, voice: VoiceTemplatePreview, sms: SmsTemplatePreview, webhook: WebhookTemplatePreview,
+  telegram: TelegramTemplatePreview,
 }
 const channelPreview = computed(() => channelPreviews[preview.kind.value])
 </script>

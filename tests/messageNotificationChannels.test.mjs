@@ -66,7 +66,7 @@ const { useChannelConfiguration } = load(resolve(root, 'useChannelConfiguration.
 const { useChannelWorkspace } = load(resolve(root, 'useChannelWorkspace.ts'))
 const { ChannelDeletionError, deleteChannelConfiguration } = load(resolve(root, 'configuration/deleteChannelConfiguration.ts'))
 const { useChannelConfigurations } = load(resolve(root, 'configuration/useChannelConfigurations.ts'))
-const { configurationAddress } = load(resolve(root, 'configuration/configurationPresentation.ts'))
+const { configurationAddress, configurationBotToken } = load(resolve(root, 'configuration/configurationPresentation.ts'))
 const { createChannelConfigDraft, channelConfigPayload, validateChannelDraft } = load(resolve(root, 'channelSchema.ts'))
 const { useChannelLeaveGuard } = load(resolve(root, 'useChannelLeaveGuard.ts'))
 const { useChannelsPage } = load(resolve(root, 'useChannelsPage.ts'))
@@ -104,6 +104,9 @@ function testApi(initial = [email()]) {
 }
 
 const cleanupWrites = calls => calls.filter(([method]) => ['deleteBusinessChannel', 'deleteTemplate', 'deleteConfig'].includes(method))
+const telegram = id => ({ id, name: id, type: 'telegram', provider: 'bot', configuration: {
+  botToken: '123456:fixture_token', messageTemplateDefaults: { chatId: '-1001234567890123456' },
+} })
 
 function deletionFixture(target, sibling) {
   const io = testApi([target, sibling])
@@ -133,9 +136,9 @@ function deletionFixture(target, sibling) {
   return { ...io, templates, channels, channelProvider }
 }
 
-test('Webhook and DingTalk robot deletion clean only the selected configuration before the server guard', async () => {
+test('Webhook, DingTalk robot and Telegram deletion clean only the selected configuration before the server guard', async () => {
   const webhook = id => ({ id, name: id, type: 'webhook', provider: 'http', configuration: { url: 'https://example.test' } })
-  for (const create of [webhook, robot]) {
+  for (const create of [webhook, robot, telegram]) {
     const target = create('target')
     const sibling = create('sibling')
     const io = deletionFixture(target, sibling)
@@ -156,49 +159,61 @@ test('Webhook and DingTalk robot deletion clean only the selected configuration 
 })
 
 test('managed template without a confirmed delivery binding stops before any writes', async () => {
-  const io = deletionFixture(robot('target'), robot('sibling'))
-  io.channels.delete('binding-target')
-  await assert.rejects(deleteChannelConfiguration(io.api, 'target', io.channelProvider, new Set(), () => true),
-    error => error instanceof ChannelDeletionError && error.step === 'inspect')
-  assert.deepEqual(cleanupWrites(io.calls), [])
+  for (const create of [robot, telegram]) {
+    const target = create('target')
+    const io = deletionFixture(target, create('sibling'))
+    io.channels.delete('binding-target')
+    await assert.rejects(deleteChannelConfiguration(io.api, 'target', io.channelProvider, new Set(), () => true),
+      error => error instanceof ChannelDeletionError && error.step === 'inspect')
+    assert.deepEqual(cleanupWrites(io.calls), [])
+  }
 })
 
 test('template moved to another configuration after discovery leaves its binding untouched', async () => {
-  const io = deletionFixture(robot('target'), robot('sibling'))
-  io.api.getTemplate = async id => ({ id, configId: 'sibling' })
-  await assert.rejects(deleteChannelConfiguration(io.api, 'target', io.channelProvider, new Set(), () => true),
-    error => error instanceof ChannelDeletionError && error.step === 'bindings')
-  assert.deepEqual(cleanupWrites(io.calls), [])
+  for (const create of [robot, telegram]) {
+    const target = create('target')
+    const io = deletionFixture(target, create('sibling'))
+    io.api.getTemplate = async id => ({ id, configId: 'sibling' })
+    await assert.rejects(deleteChannelConfiguration(io.api, 'target', io.channelProvider, new Set(), () => true),
+      error => error instanceof ChannelDeletionError && error.step === 'bindings')
+    assert.deepEqual(cleanupWrites(io.calls), [])
+  }
 })
 
 test('failure after removing a binding preserves the configuration and a fresh retry resumes cleanup', async () => {
-  const io = deletionFixture(robot('target'), robot('sibling'))
-  const errors = []
-  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(true), onMutationError: error => errors.push(error) })
-  await workspace.activate('dingTalk:dingTalkRobotWebHook', 'target')
-  const deleteTemplate = io.api.deleteTemplate
-  io.api.deleteTemplate = async () => { throw new Error('Template deletion failed') }
-  assert.equal(await workspace.deleteConfig(), false)
-  assert.equal(errors[0].step, 'templates')
-  assert.equal(io.records.has('target'), true)
-  assert.deepEqual(cleanupWrites(io.calls), [['deleteBusinessChannel', 'binding-target']])
-  io.api.deleteTemplate = deleteTemplate
-  assert.equal(await workspace.deleteConfig(), true)
-  assert.equal(io.calls.filter(([method]) => method === 'queryTemplates').length, 2)
-  assert.deepEqual(cleanupWrites(io.calls), [
-    ['deleteBusinessChannel', 'binding-target'], ['deleteTemplate', 'stpl_binding-target'],
-    ['deleteTemplate', 'standalone'], ['deleteConfig', 'target'],
-  ])
+  for (const create of [robot, telegram]) {
+    const target = create('target')
+    const io = deletionFixture(target, create('sibling'))
+    const errors = []
+    const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(true), onMutationError: error => errors.push(error) })
+    await workspace.activate(`${target.type}:${target.provider}`, target.id)
+    const deleteTemplate = io.api.deleteTemplate
+    io.api.deleteTemplate = async () => { throw new Error('Template deletion failed') }
+    assert.equal(await workspace.deleteConfig(), false)
+    assert.equal(errors[0].step, 'templates')
+    assert.equal(io.records.has('target'), true)
+    assert.deepEqual(cleanupWrites(io.calls), [['deleteBusinessChannel', 'binding-target']])
+    io.api.deleteTemplate = deleteTemplate
+    assert.equal(await workspace.deleteConfig(), true)
+    assert.equal(io.calls.filter(([method]) => method === 'queryTemplates').length, 2)
+    assert.deepEqual(cleanupWrites(io.calls), [
+      ['deleteBusinessChannel', 'binding-target'], ['deleteTemplate', 'stpl_binding-target'],
+      ['deleteTemplate', 'standalone'], ['deleteConfig', 'target'],
+    ])
+  }
 })
 
 test('missing template permission leaves configuration deletion under the existing server guard', async () => {
-  const io = deletionFixture(robot('target'), robot('sibling'))
-  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(false) })
-  await workspace.activate('dingTalk:dingTalkRobotWebHook', 'target')
-  assert.equal(await workspace.deleteConfig(), false)
-  assert.equal(io.records.has('target'), true)
-  assert.equal(io.calls.some(([method]) => method === 'queryTemplates'), false)
-  assert.deepEqual(cleanupWrites(io.calls), [])
+  for (const create of [robot, telegram]) {
+    const target = create('target')
+    const io = deletionFixture(target, create('sibling'))
+    const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), canDeleteTemplates: vue.ref(false) })
+    await workspace.activate(`${target.type}:${target.provider}`, target.id)
+    assert.equal(await workspace.deleteConfig(), false)
+    assert.equal(io.records.has('target'), true)
+    assert.equal(io.calls.some(([method]) => method === 'queryTemplates'), false)
+    assert.deepEqual(cleanupWrites(io.calls), [])
+  }
 })
 
 // Real pages unmount the form during activation; hook-only tests retain its last mounted entry.
@@ -766,7 +781,7 @@ test('pair editing emits replacements and rejects malformed saved rows without m
 
 
 test('all channel SFCs compile through Vue script/template without auto-named script extensions', () => {
-  for (const filename of ['index.vue', 'ChannelConfiguration.vue', 'ConfigurationPairs.vue', 'testing/ChannelTestModal.vue', 'testing/ChannelTestSettings.vue', 'configuration/ChannelHelp.vue', 'configuration/ChannelConfigurationList.vue', 'configuration/ChannelConfigurationModal.vue']) {
+  for (const filename of ['index.vue', 'ChannelConfiguration.vue', 'ConfigurationPairs.vue', 'testing/ChannelTestModal.vue', 'testing/ChannelTestSettings.vue', 'configuration/ChannelHelp.vue', 'configuration/ChannelConfigurationList.vue', 'configuration/ChannelConfigurationModal.vue', 'templateSetup/ChannelTemplateSetup.vue']) {
     const source = readFileSync(resolve(root, filename), 'utf8')
     const { descriptor, errors } = parse(source, { filename })
     assert.deepEqual(errors, [])
@@ -1668,6 +1683,30 @@ test('configuration rows show the full Webhook address and redact robot credenti
   assert.equal(configurationAddress(undefined, true), '')
 })
 
+test('Telegram configuration rows identify the Bot token without exposing the secret or template Chat ID', async () => {
+  assert.equal(configurationBotToken(' 123456:fixture_token '), '123456:••••••••oken')
+  assert.equal(configurationBotToken('123456:1234'), '123456:••••••••')
+  assert.equal(configurationBotToken('********1234'), '••••••••')
+  assert.equal(configurationBotToken('123456:********1234'), '••••••••')
+  assert.equal(configurationBotToken('invalid-token'), '••••••••')
+  assert.equal(configurationBotToken(undefined), '')
+  assert.equal(configurationBotToken(' '), '')
+  const saved = telegram('telegram-one')
+  const withoutDefaults = { ...telegram('telegram-two'), configuration: { botToken: '654321:another_fixture' } }
+  const f = robotDialogFixture([saved, withoutDefaults])
+  try {
+    await f.workspace.activate('telegram:bot')
+    assert.deepEqual(f.dialog.rows.value.map(row => row.address), ['123456:••••••••oken', '654321:••••••••ture'])
+    const rendered = JSON.stringify(f.dialog.rows.value)
+    assert.equal(rendered.includes(saved.configuration.botToken), false)
+    assert.equal(rendered.includes(saved.configuration.messageTemplateDefaults.chatId), false)
+    assert.equal(f.io.records.get(saved.id).configuration.botToken, saved.configuration.botToken)
+    assert.equal(f.io.calls.some(([method]) => ['createConfig', 'updateConfig'].includes(method)), false)
+  } finally {
+    f.dispose()
+  }
+})
+
 test('canceling a new robot dialog removes its draft and reopening creates a fresh identity', async () => {
   const f = robotDialogFixture([])
   try {
@@ -1898,4 +1937,54 @@ test('resetting a fresh form restores defaults without leaving form mode or maki
   assert.equal(workspace.editing.value, true)
   assert.equal(workspace.dirty.value, false)
   assert.equal(io.calls.some(([method]) => ['createConfig', 'updateConfig'].includes(method)), false)
+})
+
+test('Telegram configuration validates Bot tokens and retains only its own credential and target defaults', () => {
+  const channel = notificationChannels.find(item => item.id === 'telegram:bot')
+  const definition = channelDefinition(channel, { properties: [{ id: 'botToken', valueType: { type: 'password', expands: { required: true } } }] })
+  const baseline = { id: 'telegram-one', name: 'Telegram', type: 'telegram', provider: 'bot',
+    configuration: { botToken: '123456:fixture_token', messageTemplateDefaults: { chatId: '-100123', messageThreadId: '17' } } }
+  const draft = createChannelConfigDraft(baseline, definition)
+  draft.configuration.botToken = ''
+  assert.deepEqual(validateChannelDraft(draft, baseline, definition), [])
+  assert.deepEqual(channelConfigPayload(draft, baseline, definition).configuration, baseline.configuration)
+  draft.configuration.botToken = 'not-a-bot-token'
+  assert.ok(validateChannelDraft(draft, baseline, definition).some(issue => issue.path === 'botToken'))
+  draft.configuration.botToken = '654321:new_fixture'
+  assert.equal(channelConfigPayload(draft, baseline, definition).configuration.botToken, '654321:new_fixture')
+  assert.equal(baseline.configuration.botToken, '123456:fixture_token')
+})
+
+test('Telegram template defaults are required on creation and hidden without rewriting saved defaults during editing', () => {
+  const { useChannelTemplateSetup } = load(resolve(root, 'templateSetup/useChannelTemplateSetup.ts'))
+  const channel = notificationChannels.find(item => item.id === 'telegram:bot')
+  const entry = vue.ref({ isNew: false, draft: telegram('saved'), baseline: telegram('saved') })
+  const changes = []
+  const scope = vue.effectScope()
+  const setup = scope.run(() => useChannelTemplateSetup({
+    entry, canEdit: vue.ref(true), dirty: vue.ref(false),
+    changeField(key, value) { changes.push([key, value]); entry.value.draft.configuration[key] = value },
+  }, {
+    channel: vue.ref(channel), permitted: vue.ref(true), blocked: vue.ref(false), generating: vue.ref(false), translate: key => key,
+  }))
+  try {
+    const saved = clone(entry.value.draft.configuration)
+    assert.deepEqual(setup.model.value.fields, [])
+    assert.equal(setup.prepareForSave(), true)
+    assert.deepEqual(entry.value.draft.configuration, saved)
+    delete entry.value.draft.configuration.messageTemplateDefaults
+    assert.equal(setup.prepareForSave(), true, 'missing legacy defaults must not block editing credentials')
+    assert.deepEqual(changes, [])
+
+    entry.value = { isNew: true, draft: telegram('new') }
+    delete entry.value.draft.configuration.messageTemplateDefaults
+    assert.deepEqual(setup.model.value.fields.map(field => field.key), ['chatId', 'messageThreadId'])
+    assert.equal(setup.prepareForSave(), false)
+    setup.change('chatId', ' -100123 ')
+    setup.change('messageThreadId', '17')
+    assert.equal(setup.prepareForSave(), true)
+    assert.deepEqual(entry.value.draft.configuration.messageTemplateDefaults, { chatId: '-100123', messageThreadId: '17' })
+  } finally {
+    scope.stop()
+  }
 })

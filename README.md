@@ -7,6 +7,50 @@
 - 接口封装：`api/notice/messageNotification.ts`；旧页面及 `api/notice-center.ts` 保留兼容使用
 - 后端接口：`/notifier/config/**`、`/notifier/template/**`、`/notify/channel/**`、`/notify/history/**`、`/notifier/**`
 
+## Telegram 通知
+
+运行时支持 `telegram/bot`，接入现有通知渠道、消息模板、试发、发送记录和业务通知链路；图标复用 `runtime-ui/jetlinks-web-core/src/assets/notice/telegram.png`，中英日文案保持同步。
+
+- 渠道：使用后端目录和元数据维护多份 Bot 配置，`configuration.botToken` 按凭据编辑和保留；`configuration.messageTemplateDefaults` 保存默认 `chatId` 和可选 `messageThreadId`。配置列表的第二行展示脱敏 Bot Token，保留 Bot ID 前缀及足够长密钥的末四位供辨认，不再展示属于模板的 Chat ID；悬停也只展示脱敏值，短密钥、接口掩码和异常格式不暴露密钥。入口由 `Channels/configuration/useChannelConfigurations.ts` 读取渠道凭据，`configurationPresentation.ts` 统一生成展示值。首次保存可为告警发生、告警解除、场景联动及公告等已有业务补齐独立模板和绑定。
+- 模板：保存后端字段 `chatId`、`text` 和可选正整数 `messageThreadId`。Chat ID 始终是字符串，保留负数及大整数，也接受后端允许的 `@频道用户名`；正文为普通文本，按 Unicode 码点校验 4096 字符上限，超长时即时显示正文表单错误及红色输入边框，修改到限制内后清除。Chat ID 提示同时说明私聊需用户先联系机器人，群组或频道需添加机器人并授予发送权限。变量沿用已有定义与插入能力，展开后的最终目标、缺失变量和正文长度由后端校验。恢复默认正文时保留已配置的目标及话题。页面展示沿用其他渠道的简洁布局：上方分类按钮只显示状态点和名称，预览手机外不重复显示 Telegram 渠道图标与名称。
+- 试发与记录：渠道试发显式填写 Chat ID，沿用已保存话题，使用现有 `_send` 接口，不读取平台用户联系方式或第三方绑定。模板试发保留既有变量流程。通知记录支持 Telegram 名称、图标、类型筛选及渠道/模板跳转，成功表示 Telegram 已创建消息，不表示用户送达或已读。
+- 订阅与场景：后端 `modules/notify-manager/.../notifiers/TelegramNotifyChannelProvider` 注册 `notifier-telegram`，声明 `receiverPolicy=explicit`，接收目标来自模板。个人中心按真实接收策略限制个人订阅，不提供平台用户与个人 Chat ID 绑定；场景通知使用已绑定模板的固定目标，不再要求额外选择平台用户。
+- 边界：只接入 Telegram；运营端 `ui/` 和其他海外渠道保持原行为。现有通知规则菜单已退役，不恢复旧菜单；当前场景消费者的固定目标规则在 `runtime-ui/modules/rule-engine-manager-ui/utils/sceneNotify.ts` 维护。后端需加载匹配的 `notify-core`、`notify-telegram` 和 `notify-manager` 制品。
+
+关键入口：`views/system/MessageNotification/shared/telegram.ts` 为模板校验与试发共享契约；`Channels/configuration/`、`Channels/templateSetup/` 和 `Channels/testing/` 维护配置、默认模板与试发；`Templates/components/channels/TelegramTemplate{Editor,Preview}.vue` 只负责表单与预览；`Templates/model.ts` 校验保存载荷；`Records/` 复用原历史接口。通知记录的图标映射在 `Records/presentation.ts` 维护，个人订阅在 `Subscribe/useNotificationSettings.ts` 维护，二者直接使用 `runtime-ui/jetlinks-web-core/src/assets/notice` 导出的 Telegram 图片；`IconValueView` 沿用已有图片渲染能力，其目录不维护通知业务映射。个人订阅仍按后端元数据控制。
+
+移除通用组件目录下的通知映射后，已清理对应说明与测试依赖，`IconValue` 目录无本次变更。通知模块记录/模板定向回归 4/4、个人中心回归 79/79，以及通知与认证模块联合生产构建通过；测试脚本语法和差异空白检查通过，模块无独立 lint 脚本。通知模块类型检查仍为相同的 172 项既有诊断，输出与移除前逐字一致，复验命令沿用下文。
+
+配置列表摘要已在 9201 两份 Bot 配置核对，显示脱敏 Token 而非模板 Chat ID。模块目录执行 `node --test --test-name-pattern='Telegram|configuration rows|all channel SFCs' tests/messageNotificationChannels.test.mjs`，6 项定向回归通过，覆盖正常与短 Token、服务端掩码、异常和空值、无默认模板的配置及凭据不被修改；通知模块定向生产构建、脚本语法与差异空白检查通过。模块无独立 lint 脚本，类型检查仍为 172 项既有诊断，复验命令沿用下文。
+
+模板展示调整已在 9201 实际页面确认两处重复图标与渠道标题均已移除，通知模块定向生产构建、浏览器脚本语法和差异空白检查通过。模块无独立 lint 脚本；本次仅删除展示元素及其导入，未重复全量类型检查，复验命令沿用下文。
+
+审核修正验证：`messageNotificationRecords`、`messageNotificationTemplates`、`messageNotificationTemplatePresentation` 三份测试共 120/120 通过，原记录页 6 项失败已消除；覆盖受控筛选及搜索转义、Telegram Unicode 正文限制和即时表单反馈。core 的 `tests/iconValue.test.mjs` 7/7 通过，确认既有字体图标、图片 URL 和未知值回退的解析能力。9201 实际页面已核对 4097 个 emoji 显示错误红框，改回 4096 个后清除错误；验证草稿已取消，记录页正常展示且未出现 `draftTerms` 告警。中英日文案同步校验通过，并补齐个人中心 `notificationChannelNotConfigured` 的既有日语缺失项。
+
+此前个人中心相关测试 79/79、场景通知相关测试 17/17、后端 Telegram/通道目录/订阅权限测试 7/7 通过，本轮未改动其业务实现，复用已有验证。`tests/messageNotificationBrowser/telegram.mjs` 使用真实 Vue 页面和隔离接口验证配置校验与保存、四类业务模板生成、Chat ID/话题试发、模板编辑/预览、记录图标与 390px 窄屏；页面错误和业务网络请求均为 0，未发送真实 Telegram 消息。
+
+本轮通知模块生产构建通过；此前个人中心入口生产构建通过，含场景模块的联合构建被既有 `getDeviceListFilterFields` 导出缺失阻断。通知模块类型检查从 172 项降至 171 项，仅移除了未定义 `draftTerms` 的诊断，无新增；core 上次类型检查为 416 项既有诊断，本轮仅补齐日语资源，未重复检查。工作区未提供独立 lint 脚本，变更 Vue 的样式编译、300 行检查、测试脚本语法及定向 `git diff --check` 通过。额外的 6 项订阅 Spring 集成用例因测试 `configManager` 与 `ConfigManagerConfiguration` 重复注册而无法启动，尚未覆盖其业务断言；真实 Bot、网络连通性和实际业务投递仍待匹配部署联调。
+
+复验命令（对应目录执行）：
+
+```bash
+# runtime-ui/modules/notify-manager-ui
+node --test tests/messageNotification*.test.mjs
+node tests/messageNotificationBrowser/telegram.mjs
+# runtime-ui/jetlinks-web-core
+node --test src/views/account/center/personalCenterFlows.test.mjs src/views/account/center/notificationSettingsView.test.mjs
+node --max_old_space_size=8192 ../node_modules/vite/bin/vite.js build --outDir /tmp/telegram-notification-core-build -- --module-name notify-manager-ui,authentication-manager-ui
+# runtime-ui/modules/rule-engine-manager-ui
+node --test tests/sceneNotify.test.mjs tests/sceneNotificationFlow.test.mjs
+# modules/notify-manager，使用 Java 21
+mvn -o -Dtest=TelegramNotifyChannelProviderTest,NotifierChannelProviderTest,NotificationSubscriptionAccessTest test
+# 待解决现有集成测试装配后执行
+mvn -o -Dtest=NotificationSubscriptionIntegrationTest test
+# runtime-ui，现有类型诊断修复后复验
+pnpm exec vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json
+pnpm exec vue-tsc --noEmit --pretty false -p jetlinks-web-core/tsconfig.json
+```
+
 消息模板的通用变量为顶层 `message`、`notifyTime`；后端 Provider 声明的业务字段统一归入 `detail.*`，可用变量区按完整表达式去重。设备告警的产品、属性、显示值、单位及事件文案取决于属性通知上下文，悬停可查看字段适用说明；`detail.relieveTime` 仅在设备告警解除模板中推荐。告警发生预览不生成解除时间，也不为旧的无前缀详情表达式编造示例。既有模板正文、变量格式与声明保持原文，旧表达式需在编辑器中替换为正确变量并保存。
 
 场景模板固定使用 `detail.sceneId`、`detail.sceneName`、`detail.triggerType`；多条件场景的实际触发方式由后端提供，前端样例仅用于展示，不会写入保存参数。
@@ -155,6 +199,10 @@ AgentId 说明验证（2026-11-19）：模块目录执行 `node --test tests/mes
 
 `Channels/index.vue` 的群机器人弹窗和页面内表单共用 `Channels/templateSetup/useChannelTemplateSetup.ts`。默认模板参数仅在首次配置期间展示和校验，`Channels/configuration/channelHelp.ts` 同步显示短信和语音的模板填写说明。编辑已保存的渠道可直接保存渠道参数，业务模板可在「消息模板」中编辑。企业微信和钉钉的 AgentId 作为渠道应用参数继续提供。
 
+Telegram 同样仅在新增配置时填写 Chat ID 和可选话题 ID，编辑已有配置时隐藏这些默认模板字段，保存渠道信息时保留原值且不再校验隐藏字段。共享 `ChannelTemplateSetup.vue` 在「消息模板默认配置」标题右侧提供问号提示，说明默认值用于初始化业务模板、不会覆盖已有模板，以及后续到「消息模板」修改的入口；提示同步维护中英日文案。
+
+Telegram 首次配置与编辑调整已在 9201 核对：编辑弹窗隐藏默认模板区，新建弹窗正常显示字段及问号提示，查看后取消表单。模块目录执行 `node --test --test-name-pattern='Telegram|all channel SFCs' tests/messageNotificationChannels.test.mjs`，4 项定向回归通过，覆盖新建必填校验、编辑保留已有默认值、历史配置缺少默认值时仍可编辑及组件编译；模块定向生产构建、中英日 833 个消息通知文案键一致性、脚本语法及差异空白检查通过。模块无独立 lint 脚本；全量类型检查仍报告 172 项既有诊断，本次修改的两个模板配置文件无诊断，复验命令沿用上文。
+
 本地 9201 已核对钉钉群机器人新建和编辑弹窗。模块目录运行 `node --test tests/messageNotification*.test.mjs`，440 项通过。`tests/messageNotificationBrowser/` 的 `channelTemplates.mjs`、`channelHelp.mjs` 和 `TRIAL_SETTINGS_ONLY=1` 的 `trials.mjs` 覆盖首次填写、编辑保存、双步短信配置、图文说明及试发，保存和试发使用隔离数据。模块生产构建、定向样式、脚本语法和差异空白检查通过。模块无独立 lint 脚本。按下述命令复跑类型检查，仍报告与改动前一致的 198 项诊断。
 
 ### 编辑保存同步绑定名称
@@ -189,6 +237,12 @@ AgentId 说明验证（2026-11-19）：模块目录执行 `node --test tests/mes
 `views/system/MessageNotification/Templates/hooks/useTemplateCatalog.ts` 复用消息模板页加载的通知配置，`Templates/components/TemplateChannelNavigation.vue` 在钉钉下按可见配置展示「群机器人·配置名称」，以配置 ID 标识页签。`Templates/hooks/useTemplatePage.ts` 使用现有 `configId` 查询参数回显选择。每个机器人页签展示自己保存的模板，未绑定时展示可编辑的默认预览。保存后重新打开页签会回读该配置的正文，详见 [Webhook 与钉钉多份配置及独立模板](#webhook-与钉钉多份配置及独立模板)。
 
 从其他渠道切入「钉钉」时，`Templates/hooks/useTemplateChannelNavigation.ts` 按显示顺序选中第一个子页签，并按该页签的配置加载模板。直接打开指定渠道或配置的链接时，按链接定位。
+
+短信与钉钉、微信一样按通知类型归为上方的单个分类；`sms/aliyunSms` 和 `sms/twilio` 等服务商在「短信」下方用页签切换，文案使用实际服务商名称。分类状态汇总各服务商的配置状态，切换与深链仍使用原始 `type:provider` 标识，保证加载对应服务商的模板。
+
+短信分组验证：`node --test tests/messageNotificationChannelNavigation.test.mjs` 的 13 项导航回归通过，覆盖服务商切换及重复点击分类保留当前选择；通知模块定向生产构建、测试脚本语法与差异空白检查通过。9201 实际页面已确认上方单个「短信」分类、下方两个服务商页签，以及切换 Twilio 后定位到 `channel=sms:twilio`。
+
+消息模板下方的渠道配置页签仅在实际可切换选项超过一个时显示；只有一个选项（包括仅一份 Telegram、Webhook 或机器人配置）时隐藏该行。`Templates/components/TemplateChannelNavigation.vue` 只调整可见条件，当前配置、模板选择与深链定位沿用原有逻辑。导航回归 13/13、模块定向生产构建、样式检查和差异空白检查通过；9201 实际 Telegram 模板页已确认单配置时不再显示下方页签。
 
 默认页签已在本地 9200 验证，包含首个群机器人及对应模板预览。通知回归 445 项、隔离浏览器导航检查 13 项、模块生产构建和定向样式检查通过。模块无独立 lint 脚本。按本节命令执行 `vue-tsc`，仍报告改动前的 198 条诊断。
 
@@ -657,7 +711,7 @@ Quill 验证（2026-11-12）：统一消息通知回归 **254/254 通过**，其
 
 ### 通知记录搜索循环修复
 
-归属本模块 `Records/index.vue` 与 `Records/useNotificationRecords.ts`。`ConditionFilter.change.terms` 是已转换的请求条件：如果编码回 `q` 再回显，“包含 / 不包含”会不断追加 `%` 并转义已有反斜杠，触发组件搜索与路由同步循环，使 URL 指数增长。页面现通过 `v-model="draftTerms"` 保留原始编辑条件，搜索确认时提交至路由，路由回显同步编辑模型；列表与统计各自从路由条件转换一次。共享组件契约和后端接口保持既有约定。
+归属本模块 `Records/index.vue` 与 `Records/useNotificationRecords.ts`。`ConditionFilter.change.terms` 是已转换的请求条件：如果编码回 `q` 再回显，“包含 / 不包含”会不断追加 `%` 并转义已有反斜杠，触发组件搜索与路由同步循环，使 URL 指数增长。页面使用 `:model-value="terms"` 回显原始路由条件，通过 `update:modelValue` 将原始编辑值暂存在 `editingTerms`，搜索确认时再提交至路由；列表与统计各自从路由条件转换一次。避免绑定未定义的草稿变量或由 `v-model` 与显式更新事件生成多个处理器。共享组件契约和后端接口保持既有约定。
 
 验证（2026-11-27）：模块目录执行 `node --test tests/messageNotificationRecords.test.mjs tests/messageNotificationIntegration.test.mjs`，33 项通过，覆盖原始编辑值与查询输出的区别、状态与分页。使用现有 9200 开发服务执行 `SMOKE_PLAYWRIGHT_MODULE="$PWD/../../../ui/node_modules/playwright" node tests/messageNotificationBrowser/recordsSearch.mjs`，真实组件验证包含 / 不包含、百分号、反斜杠、路由恢复与清空，URL 稳定且每次搜索只产生一次路由提交和列表查询；隔离数据验证未连接真实通知服务。用户已确认实际页面搜索恢复正常。浏览器脚本语法与模块差异空白检查通过；无独立 lint 脚本。
 
@@ -797,9 +851,11 @@ AgentId 浏览器复核：9200 实际企业微信页已显示新字段和默认�
 
 `Channels/index.vue` 按多配置能力展示列表。首次和后续配置均从页头「新增配置」打开弹窗，已有配置从行菜单进入编辑。`Channels/configuration/configurationPresentation.ts` 使用现有查询接口返回的完整 Webhook 接收地址，`Channels/configuration/ChannelConfigurationList.vue` 用 `j-ellipsis` 单行省略，悬停可查看完整地址。`Channels/configuration/useChannelConfigurations.ts` 复用逐行操作和弹窗草稿。保存成功后按配置 ID 及本模块的[模板自动生成规则](#邮件钉钉与-webhook-随渠道创建消息模板)补齐模板。请求体的编辑和预览位于消息模板页。
 
-Webhook 和钉钉群机器人逐行删除复用 `Channels/configuration/deleteChannelConfiguration.ts`。具备消息模板查询及删除权限时，确认框提示清理相应模板和投递配置。前端按所选配置 ID 查询专属模板，从现有业务目录核对投递绑定，依次调用 `DELETE /notify/channel/{id}`、`DELETE /notifier/template/{id}` 和 `DELETE /notifier/config/{id}`。`baseMenu.json` 的「清除配置」动作同时声明 `notifier` 和 `notify-channel` 的查询与删除权限，供菜单同步后为该动作授权。其他实例、通用模板及个人订阅保留。
+Webhook、钉钉群机器人和 Telegram 的逐行删除统一按 `multipleConfigurations` 能力复用 `Channels/configuration/deleteChannelConfiguration.ts`，不再单独维护渠道类型白名单。具备消息模板查询及删除权限时，确认框提示清理相应模板和投递配置。前端按所选配置 ID 查询专属模板，从现有业务目录核对投递绑定，依次调用 `DELETE /notify/channel/{id}`、`DELETE /notifier/template/{id}` 和 `DELETE /notifier/config/{id}`。`baseMenu.json` 的「清除配置」动作同时声明 `notifier` 和 `notify-channel` 的查询与删除权限，供菜单同步后为该动作授权。其他实例、通用模板及个人订阅保留。
 
 各接口独立提交。失败时提示未完成的步骤，并在重试前重新查询。当前页面会记录已确认完成的解绑。页面重新打开后，若业务目录无法再确认托管模板的绑定，流程保留渠道配置并提示核对。缺少模板查询或删除权限时，配置删除沿用原有引用校验。
+
+Telegram 删除适配验证：5 项删除回归通过，覆盖当前实例的业务绑定及模板清理、其他实例与通用模板保留、托管绑定缺失、模板改绑、权限不足和失败重试。渠道与接口契约共 103 项测试中 102 项通过，首次配置渲染的 1 项既有失败与改动前一致。通知模块定向生产构建、测试脚本语法及差异空白检查通过；类型检查仍为原有 172 项诊断，无新增，模块无独立 lint 脚本。复验可在模块目录执行 `node --test tests/messageNotificationChannels.test.mjs tests/messageNotificationContracts.test.mjs`，类型检查命令沿用上文；本次使用隔离测试数据验证删除流程。
 
 `node --test tests/messageNotification*.test.mjs` 通过 438 项，覆盖两类渠道、其他实例和通用模板隔离、模板换绑、权限、失败重试及接口路径。隔离 Chrome 的 Webhook 9 项和钉钉群机器人 12 项断言通过。模块生产构建、定向样式检查与三语文案校验通过，`vue-tsc` 诊断与已有的 199 条完全一致。本机通知服务已恢复原有后端逻辑，实际删除使用隔离数据验证。
 

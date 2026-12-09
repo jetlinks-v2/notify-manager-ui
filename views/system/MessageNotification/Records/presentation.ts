@@ -5,13 +5,17 @@ import {
   resolveNotificationChannel, type NotificationEnum, type NotificationHistory,
 } from '../shared'
 import { formatEmailListPreview } from '../Templates/definition/emailTemplateContent'
+import { Telegram } from '@jetlinks-web-core/assets/notice'
 
 type Translate = (key: string, values?: Record<string, unknown>) => string
 
-/** Historical providers outside the known catalog keep a neutral channel icon. */
+/** 返回既有 IconValue 字符串（Ant Design 图标名或图片 URL），未知渠道使用中性通知图标。 */
 export function historyChannelIcon(type: NotificationEnum | undefined): string {
-  const icons: Record<string, string> = { email: 'MailOutlined', dingTalk: 'DingdingOutlined', weixin: 'WechatOutlined', sms: 'MessageOutlined', voice: 'PhoneOutlined', webhook: 'ApiOutlined' }
-  return icons[notificationEnumValue(type)] || 'NotificationOutlined'
+  const icons: Record<string, string> = {
+    'inside-mail': 'InboxOutlined', email: 'MailOutlined', dingTalk: 'DingdingOutlined',
+    weixin: 'WechatOutlined', voice: 'PhoneOutlined', sms: 'MessageOutlined', webhook: 'ApiOutlined', telegram: Telegram,
+  }
+  return icons[notificationEnumValue(type).replace(/^notifier-/, '')] || 'NotificationOutlined'
 }
 
 /** Preserve backend EnumDict text; translate only known raw state values. */

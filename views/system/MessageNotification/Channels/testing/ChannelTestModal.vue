@@ -14,6 +14,11 @@
     </a-alert>
     <template v-if="model.supported && model.stage === 'form'">
       <div v-if="model.fixedTarget" class="notification-channel-test__target">{{ model.targetLabel }}</div>
+      <a-form-item v-else-if="model.kind === 'chat'" :label="t('messageNotification.telegram.chatId')" :validate-status="model.recipientIssue ? 'error' : undefined" :help="recipientHelp">
+        <a-input :value="model.address" :disabled="!model.supported" :placeholder="t('messageNotification.telegram.chatIdPlaceholder')"
+          :aria-label="t('messageNotification.telegram.chatId')" autocomplete="off" @update:value="emit('address', $event)" @blur="emit('validate')" />
+        <p class="notification-channel-test__hint">{{ t('messageNotification.telegram.chatIdHint') }}</p>
+      </a-form-item>
       <a-radio-group v-else class="notification-channel-test__recipients" :value="model.recipientMode" :aria-label="t('messageNotification.channelTest.recipient')" @change="emit('recipient', $event.target.value)">
         <div class="notification-channel-test__option" :class="{ 'notification-channel-test__option--selected': model.recipientMode === 'self' }">
           <a-radio value="self" :disabled="!model.ownRecipient">

@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { onlyMessage } from '@jetlinks-web/utils'
 import { dingTalkRobotChannelId } from '../../shared'
 import type { ChannelPermissions, useChannelWorkspace } from '../useChannelWorkspace'
-import { configurationAddress, type ChannelConfigurationAction, type ChannelConfigurationRow } from './configurationPresentation'
+import { configurationAddress, configurationBotToken, type ChannelConfigurationAction, type ChannelConfigurationRow } from './configurationPresentation'
 
 interface ChannelConfigurationsOptions {
   workspace: ReturnType<typeof useChannelWorkspace>
@@ -19,6 +19,7 @@ interface ChannelConfigurationsOptions {
 export interface ChannelConfigurationModalModel {
   open: boolean
   isRobot: boolean
+  channelType: string
   isNew: boolean
   name: string
   url: string
@@ -37,12 +38,15 @@ export function useChannelConfigurations(options: ChannelConfigurationsOptions) 
   const { workspace, permissions } = options
   const { multipleConfigurations } = workspace
   const isRobot = computed(() => workspace.channelId.value === dingTalkRobotChannelId)
+  const channelType = computed(() => workspace.channel.value?.type || '')
   const editorKey = ref('')
   const deleteTarget = ref<Pick<ChannelConfigurationRow, 'id' | 'name'>>()
   const open = computed(() => multipleConfigurations.value && !!editorKey.value && workspace.entry.value?.key === editorKey.value)
   let actionVersion = 0
   const rows = computed<ChannelConfigurationRow[]>(() => workspace.configs.value.map(record => ({
-    id: record.id, name: record.name, address: configurationAddress(record.configuration?.url, isRobot.value),
+    id: record.id, name: record.name,
+    address: channelType.value === 'telegram' ? configurationBotToken(record.configuration?.botToken)
+      : configurationAddress(record.configuration?.url, isRobot.value),
   })))
   const canAdd = computed(() => permissions.query.value && permissions.add.value && ['ready', 'empty'].includes(workspace.state.value) && !options.blocked.value)
   const modal = computed<ChannelConfigurationModalModel>(() => {
@@ -53,7 +57,7 @@ export function useChannelConfigurations(options: ChannelConfigurationsOptions) 
     }
     const hiddenIssue = isRobot.value && entry?.issues.find(item => !['name', 'url'].includes(item.path))
     return {
-      open: open.value, isRobot: isRobot.value, isNew: !!entry?.isNew, name: entry?.draft.name || '',
+      open: open.value, isRobot: isRobot.value, channelType: channelType.value, isNew: !!entry?.isNew, name: entry?.draft.name || '',
       url: String(entry?.draft.configuration.url || ''),
       savedUrl: isRobot.value ? configurationAddress(entry?.baseline?.configuration?.url, true) : '',
       nameError: issue('name'), urlError: issue('url'),
@@ -100,7 +104,8 @@ export function useChannelConfigurations(options: ChannelConfigurationsOptions) 
     cancelDelete()
     // A route change can replace the selected record before confirmation.
     if (!target || !multipleConfigurations.value || options.blocked.value || workspace.entry.value?.baseline?.id !== target.id) return
-    const successKey = isRobot.value ? 'messageNotification.channels.robot.deleteSuccess' : 'messageNotification.channels.webhook.deleteSuccess'
+    const successKey = isRobot.value ? 'messageNotification.channels.robot.deleteSuccess'
+      : channelType.value === 'webhook' ? 'messageNotification.channels.webhook.deleteSuccess' : 'messageNotification.channels.configuration.deleteSuccess'
     if (await workspace.deleteConfig()) onlyMessage(t(successKey), 'success')
   }
 
