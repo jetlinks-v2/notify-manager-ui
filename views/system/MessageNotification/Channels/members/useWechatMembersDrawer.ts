@@ -88,7 +88,7 @@ export function useWechatMembersDrawer(model: () => WechatMembersDrawerModel, as
     { title: t('messageNotification.members.platformUser'), key: 'user', width: 200 },
     { title: t('messageNotification.members.member'), key: 'member', width: 240 },
     { title: t('messageNotification.members.method'), key: 'method', width: 160 },
-    { title: t('messageNotification.members.status'), key: 'status', width: 100 },
+    { title: t('messageNotification.members.status'), key: 'status', width: 130 },
     { title: t('messageNotification.members.actions'), key: 'actions', width: 190 },
   ])
   const departmentOptions = computed(() => {

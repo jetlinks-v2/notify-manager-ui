@@ -9,7 +9,7 @@
       <p v-else>{{ t('messageNotification.channelTest.content', { message: model.message }) }}</p>
     </div>
     <a-alert v-if="!model.supported" type="warning" show-icon :message="t('messageNotification.channelTest.unsupported')" />
-    <a-alert v-else-if="model.missing.length" type="warning" show-icon :message="t('messageNotification.channelTest.missing', { fields: model.missing.map(field => t(`messageNotification.channelTest.fields.${field}`)).join('、') })">
+    <a-alert v-else-if="model.missing.length" type="warning" show-icon :message="t('messageNotification.channelTest.missing', { fields: model.missing.map(field => t(`messageNotification.channelTest.fields.${field}`)).join(listSeparator) })">
       <template #action><a-button type="link" size="small" @click="emit('fix')">{{ t('messageNotification.channelTest.fix') }}</a-button></template>
     </a-alert>
     <template v-if="model.supported && model.stage === 'form'">
@@ -73,7 +73,8 @@ const emit = defineEmits<{
   (event: 'address', value?: string): void
   (event: 'recipient', value: 'self' | 'other'): void
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const listSeparator = computed(() => String(locale.value || '').toLowerCase().startsWith('en') ? ', ' : '、')
 const memberInputId = useId()
 const memberLoadFailed = computed(() => ['error', 'forbidden', 'unavailable'].includes(props.model.memberState))
 const memberFeedback = computed(() => {

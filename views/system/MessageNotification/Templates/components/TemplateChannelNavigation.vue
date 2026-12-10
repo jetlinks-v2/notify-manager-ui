@@ -28,10 +28,16 @@ const { t, groups, activeGroup, subChannels, activeTabKey, selectGroup, selectCh
 
 .template-channel-navigation__primary {
 	display: flex;
-	width: max-content;
+	flex-wrap: wrap;
+	row-gap: var(--space-1);
+	width: 100%;
 	max-width: 100%;
-	overflow-x: auto;
 	padding-bottom: var(--space-1);
+}
+
+.template-channel-navigation__primary > :deep(.ant-btn) {
+	flex-shrink: 0;
+	padding-inline: var(--space-3);
 }
 
 .template-channel-navigation__primary .is-active {
