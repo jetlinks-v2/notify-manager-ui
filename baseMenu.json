@@ -41,7 +41,9 @@
                 "ja": "通知チャネル"
               }
             },
-            "options": {},
+            "options": {
+              "specResources": ["notifyConfig"]
+            },
             "showPage": [
               "notifier"
             ],
