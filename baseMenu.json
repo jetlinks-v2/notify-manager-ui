@@ -18,6 +18,9 @@
       "sortIndex": 100,
       "permissions": [],
       "buttons": [],
+    "options": {
+      "app": { "code":"system" }
+    },
     "children": [
       {
         "code": "system/MessageNotification",
