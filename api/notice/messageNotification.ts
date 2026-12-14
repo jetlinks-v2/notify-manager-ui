@@ -181,10 +181,20 @@ export const messageNotificationApi = {
   /** Aggregate the same asset-filtered history scope; malformed counts must not become zero. */
   async countHistory(filter: NotificationQuery, signal?: AbortSignal): Promise<NotificationHistoryCounts> {
     try {
+      // 未传 groupByTime 时后端时序聚合会隐式回退为近 90 天至当日 23:59:59，显式传入覆盖全时间范围的单桶避免与分页总数口径不一致。
       // This Flux endpoint only produces SSE (JSON negotiation returns 406). Axios buffers the finite stream.
       return readHistoryCounts(await request.post('/notify/history/_agg', {
-        columns: [{ column: 'id', alias: 'total', aggregation: 'COUNT' }],
-        groupBy: [{ column: 'state', alias: 'state' }], filter, limit: 100,
+        columns: [{ column: 'id', alias: 'total', aggregation: 'COUNT', defaultValue: 0 }],
+        groupBy: [{ column: 'state', alias: 'state' }],
+        groupByTime: {
+          column: 'timestamp',
+          interval: '100000d',
+          format: 'yyyy-MM-dd',
+          from: '1970-01-02 00:00:00.000',
+          to: '2099-12-31 23:59:59.000',
+        },
+        filter,
+        limit: 100,
       }, { signal, headers: { Accept: 'text/event-stream' }, responseType: 'text' }))
     } catch (error) {
       if (error instanceof NotificationRequestError) throw error

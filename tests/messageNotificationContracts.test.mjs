@@ -242,14 +242,47 @@ test('history only reports empty after a valid success and keeps permission, una
 
 test('history counts use asset-filtered aggregation and reject invalid or duplicate buckets', async () => {
   const stream = rows => rows.map(row => `data:${JSON.stringify(row)}\n\n`).join('')
-  response = stream([{ state: 'success', total: 7 }, { state: 'error', total: '3' }, { state: 'future-state', total: 1 }])
+  response = stream([
+    { time: '1970-01-02', state: 'success', total: 7 },
+    { time: '1970-01-02', state: 'error', total: '3' },
+    { time: '1970-01-02', state: 'future-state', total: 1 },
+  ])
   const filter = { terms: [{ column: 'notifierId', termType: 'eq', value: 'smtp-one' }] }
   const controller = new AbortController()
   assert.deepEqual(await api.countHistory(filter, controller.signal), { all: 11, success: 7, error: 3, retrying: 0, cancel: 0 })
   assert.deepEqual(calls[0], { method: 'post', url: '/notify/history/_agg', data: {
-    columns: [{ column: 'id', alias: 'total', aggregation: 'COUNT' }], groupBy: [{ column: 'state', alias: 'state' }], filter, limit: 100,
+    columns: [{ column: 'id', alias: 'total', aggregation: 'COUNT', defaultValue: 0 }],
+    groupBy: [{ column: 'state', alias: 'state' }],
+    groupByTime: {
+      column: 'timestamp',
+      interval: '100000d',
+      format: 'yyyy-MM-dd',
+      from: '1970-01-02 00:00:00.000',
+      to: '2099-12-31 23:59:59.000',
+    },
+    filter,
+    limit: 100,
   }, options: { signal: controller.signal, headers: { Accept: 'text/event-stream' }, responseType: 'text' } })
-  for (const result of [null, {}, [null], [{ state: 'error' }], [{ state: 'error', total: -1 }], [{ state: 'error', total: null }], [{ state: 'error', total: 1.5 }], [{ state: 'error', total: 1 }, { state: 'error', total: 2 }]]) {
+  // 空结果时后端 fillGaps 返回的无 state 空时间桶应计为 0
+  response = stream([{ time: '1970-01-02', total: 0 }])
+  assert.deepEqual(await api.countHistory(filter), { all: 0, success: 0, error: 0, retrying: 0, cancel: 0 })
+  // 跨不同时间桶的同一状态应累加，而同一时间桶内的重复状态仍需拒绝
+  response = stream([{ time: '1970-01-02', state: 'success', total: 4 }, { time: '2243-10-18', state: 'success', total: 6 }])
+  assert.deepEqual(await api.countHistory(filter), { all: 10, success: 10, error: 0, retrying: 0, cancel: 0 })
+  for (const result of [
+    null,
+    {},
+    [null],
+    [{ total: 0 }],
+    [{ time: '1970-01-02', total: 2 }],
+    [{ state: '', time: '1970-01-02', total: 0 }],
+    [{ state: 'error' }],
+    [{ state: 'error', total: -1 }],
+    [{ state: 'error', total: null }],
+    [{ state: 'error', total: 1.5 }],
+    [{ state: 'error', total: 1 }, { state: 'error', total: 2 }],
+    [{ time: '1970-01-02', state: 'error', total: 1 }, { time: '1970-01-02', state: 'error', total: 2 }],
+  ]) {
     response = Array.isArray(result) ? stream(result) : result
     await assert.rejects(api.countHistory(filter), { kind: 'error' })
   }
