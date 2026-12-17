@@ -2,8 +2,9 @@ import type { NotificationObject, NotificationTemplatePayload, NotifierConfig } 
 import { notificationEnumValue } from '../../shared'
 import { readWechatAgentId, validWechatAgentId, wechatCorpChannel } from '../wechat/templateDefaults'
 import { readTestSettings, testSettingsIssues, testText } from './channelTestConfig'
+import { telegramTemplateDefaults, validTelegramChatId, validTelegramThreadId } from '../../shared/telegram'
 
-export type ChannelTestRecipientKind = 'email' | 'phone' | 'member' | 'openid' | 'group' | 'endpoint'
+export type ChannelTestRecipientKind = 'email' | 'phone' | 'member' | 'openid' | 'group' | 'endpoint' | 'chat'
 interface TrialInput { config: NotifierConfig; recipient: string; message: string; title: string }
 interface TrialPayload { template: NotificationObject; context?: NotificationObject; variableDefinitions?: NotificationTemplatePayload['variableDefinitions'] }
 interface ChannelTestAdapter {
@@ -28,6 +29,18 @@ function vendorPayload(input: TrialInput, template: NotificationObject): TrialPa
 
 /** Only verified providers participate; future extensions cannot silently become email or webhook trials. */
 export const channelTestAdapters: Readonly<Record<string, ChannelTestAdapter>> = {
+  'telegram:bot': {
+    recipient: 'chat',
+    missing: configuration => {
+      const topic = telegramTemplateDefaults(configuration).messageThreadId
+      return validTelegramThreadId(typeof topic === 'string' && topic.trim() ? Number(topic) : topic) ? [] : ['messageThreadId']
+    },
+    build: input => {
+      const topic = telegramTemplateDefaults(input.config.configuration).messageThreadId
+      return { template: { chatId: input.recipient, text: input.message,
+        ...(topic !== undefined && topic !== null && topic !== '' ? { messageThreadId: Number(topic) } : {}) } }
+    },
+  },
   'email:embedded': { recipient: 'email', missing: ready, build: input => ({ template: { subject: input.title, text: input.message, sendTo: [input.recipient] } }) },
   'dingTalk:dingTalkMessage': { recipient: 'member', missing: requireAgent, build: input => ({ template: { agentId: testText(input.config.configuration.agentId), message: input.message, userIdList: input.recipient, toAllUser: false } }) },
   [wechatCorpChannel]: {
@@ -59,6 +72,7 @@ export function testRecipientIssue(kind: ChannelTestRecipientKind | undefined, v
   if (fixedTestTarget(kind)) return ''
   const recipient = value.trim()
   if (!recipient) return 'recipientRequired'
+  if (kind === 'chat') return validTelegramChatId(recipient) ? '' : 'chatInvalid'
   if (kind === 'email') return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(recipient) ? '' : 'emailInvalid'
   if (kind === 'phone') return /^\+?[0-9]{6,15}$/.test(recipient) ? '' : 'phoneInvalid'
   const memberPattern = kind === 'openid' ? /^[A-Za-z0-9_-]{1,128}$/ : /^[A-Za-z0-9_.@-]{1,128}$/

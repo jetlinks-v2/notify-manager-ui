@@ -8,6 +8,7 @@ import { cloneNotificationValue, notificationEnumValue, type NotificationLoadSta
 import { wechatCorpChannel } from '../wechat/templateDefaults'
 import { buildChannelTest, channelTestAdapters, configChannelId, fixedTestTarget, testRecipientIssue } from './channelTestAdapter'
 import { readTestSettings, testText } from './channelTestConfig'
+import { telegramTemplateDefaults } from '../../shared/telegram'
 
 interface ChannelTestContext { config: NotifierConfig; channelName: string; systemName: string; permitted: () => boolean; clean: () => boolean }
 type ChannelTestApi = Pick<MessageNotificationApi, 'sendInline' | 'getCurrentEmail' | 'getCurrentPhone' | 'getCurrentBindings'>
@@ -57,7 +58,7 @@ export function useChannelTest(api: ChannelTestApi = messageNotificationApi, mem
   /** Bindings are scoped by both provider type and notifier ID; never reuse a different application binding. */
   async function loadIdentity() {
     const active = context.value
-    if (!active || !open.value || !active.permitted() || sending.value || !adapter.value || fixedTarget.value) return
+    if (!active || !open.value || !active.permitted() || sending.value || !adapter.value || fixedTarget.value || adapter.value.recipient === 'chat') return
     const ticket = ++identityVersion
     const kind = adapter.value.recipient
     identityState.value = 'loading'; ownRecipient.value = ''; ownLabel.value = ''
@@ -114,7 +115,11 @@ export function useChannelTest(api: ChannelTestApi = messageNotificationApi, mem
     close(true)
     context.value = { ...next, config: cloneNotificationValue(next.config) }
     open.value = true
-    if (fixedTarget.value) identityState.value = 'ready'
+    if (adapter.value?.recipient === 'chat') {
+      // Telegram 使用显式 Chat ID，不能从当前平台账号或第三方绑定推导收件人。
+      recipientMode.value = 'other'
+      address.value = testText(telegramTemplateDefaults(next.config.configuration).chatId)
+    } else if (fixedTarget.value) identityState.value = 'ready'
     else void loadIdentity()
   }
   function selectRecipient(mode: 'self' | 'other') {

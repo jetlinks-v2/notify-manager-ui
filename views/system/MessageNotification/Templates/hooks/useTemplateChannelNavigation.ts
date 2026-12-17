@@ -39,7 +39,8 @@ export function useTemplateChannelNavigation(props: TemplateChannelNavigationPro
   const groups = computed(() => {
     const result: ChannelGroup[] = []
     for (const channel of props.channels) {
-      const grouped = channel.type === 'dingTalk' || channel.type === 'weixin'
+      // 同一通知分类内的服务商在下方切换，短信不再按服务商拆成多个顶层入口。
+      const grouped = ['dingTalk', 'weixin', 'sms'].includes(channel.type)
       const key = grouped ? channel.type : channel.id
       let group = result.find(item => item.key === key)
       if (!group) {

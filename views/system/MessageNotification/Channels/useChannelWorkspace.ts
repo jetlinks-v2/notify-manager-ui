@@ -2,7 +2,7 @@ import { computed, reactive, ref, shallowRef, type Ref } from 'vue'
 import { randomString } from '@jetlinks-web/utils'
 import { messageNotificationApi, type MessageNotificationApi } from '../../../../api/notice/messageNotification'
 import {
-  classifyNotificationFailure, cloneNotificationValue, dingTalkRobotChannelId, findNotificationChannel, notificationChannels,
+  classifyNotificationFailure, cloneNotificationValue, findNotificationChannel, notificationChannels,
   publishNotificationConfigurationChange, resolveNotificationChannel, selectNotificationConfig, withNotificationChannel,
   type NotificationFailureKind, type NotificationLoadState, type NotificationNavigation, type NotifierConfig, type NotifierConfigPayload, type NotificationChannel,
 } from '../shared'
@@ -65,8 +65,8 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
   const availableChannels = computed(() => options.channels?.value ?? notificationChannels)
   const channel = computed(() => findNotificationChannel(channelId.value, availableChannels.value))
   const multipleConfigurations = computed(() => !!channel.value?.multipleConfigurations)
-  const canCleanTemplates = computed(() => !!options.canDeleteTemplates?.value
-    && (channelId.value === dingTalkRobotChannelId || channelId.value === 'webhook:http'))
+  // 多配置渠道的模板按配置实例隔离，删除清理与同一份配置能力声明保持一致。
+  const canCleanTemplates = computed(() => !!options.canDeleteTemplates?.value && multipleConfigurations.value)
   const entry = computed(() => drafts.get(activeKey.value))
   const selectedConfigId = ref<string>()
   const dirty = computed(() => !!entry.value && JSON.stringify(entry.value.draft) !== entry.value.snapshot)

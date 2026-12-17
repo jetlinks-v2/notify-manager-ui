@@ -29,7 +29,7 @@ const fixture = [
   channel('email', 'embedded'),
   channel('dingTalk', 'dingTalkRobotWebHook'), channel('dingTalk', 'customDing'), channel('dingTalk', 'dingTalkMessage'),
   channel('weixin', 'corpMessage'),
-  channel('customType', 'primary'), channel('customType', 'secondary'), channel('sms', 'aliyunSms'),
+  channel('customType', 'primary'), channel('customType', 'secondary'), channel('sms', 'aliyunSms'), channel('sms', 'twilio'),
 ]
 function setup(channels = fixture, value = 'email:embedded', configurationStates = {}) {
   const props = reactive({
@@ -48,7 +48,8 @@ function setup(channels = fixture, value = 'email:embedded', configurationStates
 test('grouping retains every available provider exactly once, including extension providers and types', () => {
   const { result } = setup()
   assert.deepEqual(result.groups.value.flatMap(group => group.channels.map(item => item.id)).sort(), fixture.map(item => item.id).sort())
-  assert.deepEqual(result.groups.value.map(group => group.key), ['email:embedded', 'dingTalk', 'weixin', 'customType:primary', 'customType:secondary', 'sms:aliyunSms'])
+  assert.deepEqual(result.groups.value.map(group => group.key), ['email:embedded', 'dingTalk', 'weixin', 'customType:primary', 'customType:secondary', 'sms'])
+  assert.deepEqual(result.groups.value.find(group => group.key === 'sms').channels.map(item => item.id), ['sms:aliyunSms', 'sms:twilio'])
   assert.deepEqual(result.groups.value.find(group => group.key === 'dingTalk').channels.map(item => item.provider), ['dingTalkRobotWebHook', 'customDing', 'dingTalkMessage'])
   assert.deepEqual(result.groups.value.filter(group => group.key.startsWith('customType:')).map(group => group.label),
     ['customType · primary', 'customType · secondary'])
@@ -94,6 +95,15 @@ test('subtabs keep exact provider identities and repeated current-family clicks 
   assert.equal(events.length, count)
   assert.deepEqual(result.subChannels.value.map(item => item.id), ['dingTalk:dingTalkRobotWebHook', 'dingTalk:customDing', 'dingTalk:dingTalkMessage'])
   assert.equal(result.subChannels.value.find(item => item.id === 'dingTalk:customDing').label, 'customDing')
+  result.selectGroup('sms')
+  assert.equal(props.value, 'sms:aliyunSms')
+  result.selectChannel('sms:twilio')
+  assert.equal(props.value, 'sms:twilio')
+  assert.equal(result.activeGroup.value.key, 'sms')
+  assert.equal(result.activeTabKey.value, 'sms:twilio')
+  result.selectGroup('sms')
+  assert.equal(props.value, 'sms:twilio')
+  assert.deepEqual(events.at(-1), ['change', 'sms:twilio'])
 })
 
 test('configured robots appear as distinct named tabs and entering DingTalk selects the first configuration', () => {

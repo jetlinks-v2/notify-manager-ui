@@ -1623,3 +1623,25 @@ test('standalone builtin preview uses its own samples and cannot replace a busin
   assert.equal(JSON.stringify(draft), before)
   scope.stop()
 })
+
+test('Telegram templates preserve string Chat IDs, topic numbers, Unicode text and provider extensions', () => {
+  const original = { id: 'telegram-template', name: 'Telegram alarm', configId: 'bot-one', type: 'telegram', provider: 'bot',
+    template: { chatId: '-1001234567890123456', text: '😀'.repeat(4096), messageThreadId: 17, extension: { retained: true } }, variableDefinitions: [] }
+  const draft = model.createTemplateDraft(original)
+  const result = model.buildTemplatePayload(draft)
+  assert.deepEqual(result.template, original.template)
+  assert.equal(typeof result.template.chatId, 'string')
+  assert.deepEqual(original.template.extension, { retained: true })
+  for (const patch of [{ chatId: -100123 }, { chatId: '0' }, { chatId: 'not-a-chat' }, { messageThreadId: 0 }, { messageThreadId: 1.5 }, { text: '😀'.repeat(4097) }, { text: ' ' }]) {
+    draft.templateJson = JSON.stringify({ ...original.template, ...patch })
+    assert.throws(() => model.buildTemplatePayload(draft), model.TemplateValidationError)
+  }
+  draft.templateJson = JSON.stringify({ chatId: '${destination}', text: '${message}', messageThreadId: '' })
+  assert.deepEqual(model.buildTemplatePayload(draft).template, { chatId: '${destination}', text: '${message}' })
+  draft.templateJson = JSON.stringify({ chatId: '@public_channel', text: 'Message' })
+  assert.equal(model.buildTemplatePayload(draft).template.chatId, '@public_channel')
+  draft.templateJson = JSON.stringify({ chatId: '@public_channel', text: '😀'.repeat(4097) })
+  assert.throws(() => model.buildTemplatePayload(draft), error => error.key === 'telegramTextLimit')
+  draft.templateJson = JSON.stringify({ chatId: '@public_channel', text: '' })
+  assert.throws(() => model.buildTemplatePayload(draft), error => error.key === 'telegramTextRequired')
+})

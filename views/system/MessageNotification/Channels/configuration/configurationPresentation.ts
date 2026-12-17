@@ -3,6 +3,16 @@ import { isNotificationSecretMask, notificationSecretMask } from '../../shared'
 export interface ChannelConfigurationRow { id: string; name: string; address: string }
 export type ChannelConfigurationAction = 'edit' | 'test' | 'fill' | 'delete'
 
+/** Telegram 列表用 Bot ID 和密钥末四位辨认配置，短密钥及接口掩码不展示任何密钥片段。 */
+export function configurationBotToken(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) return ''
+  if (isNotificationSecretMask(value)) return notificationSecretMask
+  const token = /^([0-9]+):([A-Za-z0-9_-]+)$/.exec(value.trim())
+  if (!token) return notificationSecretMask
+  const suffix = token[2].length > 4 ? token[2].slice(-4) : ''
+  return `${token[1]}:${notificationSecretMask}${suffix}`
+}
+
 /** Webhook 列表展示接口返回的完整接收地址，钉钉机器人地址继续按凭证规则脱敏。 */
 export function configurationAddress(value: unknown, isRobot: boolean): string {
   if (typeof value !== 'string' || !value.trim()) return ''

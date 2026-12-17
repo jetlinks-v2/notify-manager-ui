@@ -12,6 +12,7 @@ import {
 } from './templateDefaults'
 import { fillMessageTemplates, type TemplateFillResult } from './fillMessageTemplates'
 import { useSmsTemplateOptions } from './useSmsTemplateOptions'
+import { telegramChannelId } from '../../shared/telegram'
 
 type Workspace = Pick<ReturnType<typeof useChannelWorkspace>, 'entry' | 'dirty' | 'canEdit' | 'changeField'>
 
@@ -35,7 +36,7 @@ export function useChannelTemplateSetup(
   const settingUp = computed(() => !!current.value?.isNew
     || (isSms.value && !!configId.value && configId.value === pendingSmsSetupId.value))
   const settingUpSms = computed(() => isSms.value && settingUp.value)
-  // 企业微信的 AgentId 同时用于渠道试发和应用授权，已保存渠道也需要编辑入口。
+  // 默认模板参数仅用于首次配置；企业微信的 AgentId 同时用于渠道试发和应用授权，已保存渠道仍提供编辑入口。
   const showFields = computed(() => settingUp.value || channelId.value === wechatCorpChannel)
   const sms = useSmsTemplateOptions(computed(() => settingUpSms.value ? current.value : undefined), canEdit)
   const values = computed(() => readTemplateSetup(channelId.value, current.value?.draft.configuration))
@@ -97,7 +98,7 @@ export function useChannelTemplateSetup(
     if (model.value.saveBlocked) return false
     // 工作通知 AgentId 由现有渠道校验标记，错误显示在原字段上。
     if (Object.keys(issues.value).some(key => key !== 'agentId' || channelId.value !== dingTalkWorkChannel)) return false
-    if (channelId.value === smsChannel || channelId.value === voiceChannel) {
+    if (channelId.value === smsChannel || channelId.value === voiceChannel || channelId.value === telegramChannelId) {
       const defaults = Object.fromEntries(fields.value.map(({ key }) => [key, values.value[key].trim()]))
       workspace.changeField(channelTemplateDefaultsKey, { ...savedTemplateDefaults(selected.draft.configuration[channelTemplateDefaultsKey]), ...defaults })
     } else if (channelId.value === dingTalkRobotChannel) {

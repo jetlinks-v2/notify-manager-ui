@@ -37,6 +37,10 @@ function load(filename) {
   const { code } = transformSync(source, { loader: 'ts', format: 'cjs' })
   const module = { exports: {} }
   const imports = name => {
+    if (name === '@jetlinks-web-core/assets/notice') return { Telegram: '/assets/telegram.png' }
+    if (name === '@jetlinks-web-core/components/IconValue/IconValueView.vue') return { __esModule: true, default: vue.defineComponent({
+      props: ['value', 'size'], setup: props => () => vue.h('span', { 'data-icon': props.value, 'aria-hidden': true }),
+    }) }
     if (name === 'vue') return vue
     if (name === '@jetlinks-web-core/components/DocumentHelp') return { __esModule: true, default: vue.defineComponent({
       props: ['code', 'helpKey'], setup: props => () => vue.h('span', { 'data-help-code': props.code, 'data-help-key': props.helpKey }),
@@ -208,6 +212,8 @@ test('state controls use standard terms, all four real values and provider-scope
 })
 
 test('historical EnumDict text and saved content remain unchanged, including cancelled and malformed snapshots', () => {
+  assert.equal(presentation.historyChannelIcon('telegram'), '/assets/telegram.png')
+  assert.equal(presentation.historyChannelIcon({ value: 'notifier-telegram', text: 'Telegram' }), '/assets/telegram.png')
   assert.equal(presentation.historyStateLabel({ value: 'cancel', text: 'Stopped by sender' }, t), 'Stopped by sender')
   assert.equal(presentation.historyStateLabel('cancel', t), 'messageNotification.records.state.cancel')
   assert.equal(presentation.historyStateLabel('unknown', t), 'unknown')
@@ -324,6 +330,7 @@ test('the default page selects all and queries real history without a status fil
   assert.equal(walk(mounted.rootNode, node => node.type === 'j-pro-table')[0].props.dataSource[0].id, 'global')
   const filter = walk(mounted.rootNode, node => node.type === 'ConditionFilter')[0]
   assert.equal(filter.props.disabled, false)
+  assert.equal(typeof filter.props['onUpdate:modelValue'], 'function')
   const receiverTerms = [{ column: 'receiver', termType: 'eq', value: 'user@example.org' }]
   filter.props['onUpdate:modelValue']?.(receiverTerms)
   filter.props.onChange(codec.buildQueryFilter(receiverTerms, fields))

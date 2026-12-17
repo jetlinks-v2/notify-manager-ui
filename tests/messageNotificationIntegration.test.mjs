@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, resolve as resolvePath } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { transformSync } from 'esbuild'
-import { createServer } from 'vite'
+import { createServer, normalizePath } from 'vite'
 import * as vue from 'vue'
 import { parse } from 'vue/compiler-sfc'
 import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
+const resolve = (...parts) => normalizePath(resolvePath(...parts))
 const root = resolve(import.meta.dirname, '..')
 const ui = resolve(root, '../..')
 const core = resolve(ui, 'jetlinks-web-core/src')
@@ -51,7 +53,9 @@ function evaluate(source, filename) {
     if (name === '@jetlinks-web-core/utils/consts') return { langKey: 'language', isSubApp: false, OpenMicroApp: false, USER_CENTER_MENU_CODE: 'account/center' }
     if (name.startsWith('@jetlinks-web-core/')) return load(resolve(core, `${name.slice('@jetlinks-web-core/'.length)}.ts`))
     if (name.startsWith('.') || name.startsWith('/')) {
-      let path = name.startsWith('/@fs/') ? name.slice(4) : name.startsWith('/') ? resolve(root, name.slice(1)) : resolve(dirname(filename), name)
+      let path = name.startsWith('/@fs/')
+        ? normalizePath(fileURLToPath(`file://${name.slice(4)}`))
+        : name.startsWith('/') ? resolve(root, name.slice(1)) : resolve(dirname(filename), name)
       path = path.replace(/\?import$/, '')
       // Isolate unrelated modules' registrations and menus while executing this module and the real core assembly.
       if (/\/modules\/[^/]+\/index\.ts$/.test(path)) {
@@ -63,7 +67,9 @@ function evaluate(source, filename) {
     }
     return createRequire(filename)(name)
   }
-  new Function('require', 'module', 'exports', 'localStorage', 'navigator', 'console', code)(imports, module, module.exports, storage, { language: 'en' }, { log() {} })
+  new Function('require', 'module', 'exports', 'localStorage', 'navigator', 'console', 'window', code)(
+    imports, module, module.exports, storage, { language: 'en' }, { log() {} }, { location: { href: 'http://localhost/' } },
+  )
   return module.exports
 }
 function load(filename) {
@@ -97,7 +103,7 @@ try {
   assert.ok(transformed)
   assert.ok(!transformed.code.includes('import.meta.glob'))
   moduleDefinition = evaluate(transformed.code, resolve(root, 'index.ts')).default
-  const moduleLoader = await server.transformRequest(`/@fs${resolve(core, 'utils/modules.ts')}`)
+  const moduleLoader = await server.transformRequest(`/@fs${pathToFileURL(resolve(core, 'utils/modules.ts')).pathname}`)
   assert.ok(moduleLoader)
   assert.ok(!moduleLoader.code.includes('import.meta.glob'))
   assert.ok(moduleLoader.code.includes('/notify-manager-ui/index.ts'))

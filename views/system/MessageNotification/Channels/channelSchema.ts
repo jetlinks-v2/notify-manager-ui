@@ -23,6 +23,7 @@ export const channelConfigFields: Record<string, ChannelField[]> = {
   'voice:aliyun': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
   'sms:aliyunSms': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
   'webhook:http': [{ key: 'url', kind: 'url', required: true }],
+  'telegram:bot': [{ key: 'botToken', kind: 'secret', required: true }],
 }
 
 export interface ChannelValidationIssue {
@@ -113,6 +114,10 @@ export function validateChannelDraft(draft: NotifierConfigPayload, baseline?: No
       } catch { issues.push({ path: field.key, key: 'url' }) }
     }
     const unchangedSecret = field.kind === 'secret' && baseline?.id === draft.id && value === baseline?.configuration?.[field.key]
+    if (draft.type === 'telegram' && draft.provider === 'bot' && field.key === 'botToken'
+      && hasValue(value) && !isNotificationSecretMask(value) && !/^[0-9]+:[A-Za-z0-9_-]+$/.test(String(value))) {
+      issues.push({ path: field.key, key: 'invalidValue' })
+    }
     if (!unchangedSecret && hasValue(value) && field.property && !validMetadataValue(value, field.property)) issues.push({ path: field.key, key: 'invalidValue' })
   }
   const pairFields: ['properties' | 'headers', 'name' | 'key'][] = draft.type === 'email' && draft.provider === 'embedded' ? [['properties', 'name']] : draft.type === 'webhook' && draft.provider === 'http' ? [['headers', 'key']] : []

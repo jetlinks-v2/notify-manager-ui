@@ -88,6 +88,7 @@ const preferredNotifierProviderMap: Record<string, string> = {
   weixin: 'corpMessage',
   voice: 'aliyun',
   webhook: 'http',
+  telegram: 'bot',
 }
 
 const alarmVariables: NoticeTemplateVariable[] = [

@@ -661,3 +661,49 @@ test('legacy formats and references in provider-only fields survive unrelated co
   assert.deepEqual(saved.variableDefinitions.find(row => row.id === 'target'), { id: 'target', defaultValue: 'existing' })
   item.stop()
 })
+
+test('Telegram editor and preview use the Bot template fields and preserve the fixed target', () => {
+  const draft = draftFor('telegram', 'bot', { chatId: '-1001234567890123456', text: '${message}', messageThreadId: 17 })
+  const state = editor(draft)
+  assert.deepEqual(state.value.fields.value.map(field => field.key), ['chatId', 'messageThreadId', 'text'])
+  assert.equal(state.value.known.value, true)
+  state.value.changePath(['text'], 'Plain <script>not executable</script>')
+  assert.equal(JSON.parse(draft.templateJson).chatId, '-1001234567890123456')
+  const preview = useTemplatePreview({ draft, config: configFor(draft, { botToken: 'fixture-secret' }) })
+  assert.equal(preview.kind.value, 'telegram')
+  assert.equal(preview.recipients.value, '-1001234567890123456')
+  assert.equal(preview.text.value, 'Plain <script>not executable</script>')
+  assert.equal(preview.markdown.value, false)
+  assert.equal(preview.providerContent.value.includes('fixture-secret'), false)
+  state.stop()
+})
+
+test('Telegram body reports its Unicode length error inline and clears it after correction', async () => {
+  const draft = draftFor('telegram', 'bot', { chatId: '-100123', text: '😀'.repeat(4096) })
+  const state = editor(draft)
+  // 输入控件是独立边界；这里验证真实表单随编辑器正文变化派生的校验反馈。
+  const fieldModule = '../../variables/TemplateProviderField.vue'
+  dependencies[fieldModule] = { __esModule: true, default: () => null }
+  try {
+    const View = load(resolve(templateRoot, 'components/channels/TelegramTemplateEditor.vue')).default
+    const render = async () => {
+      const app = vue.createSSRApp({ render: () => vue.h(View, { draft, editor: state.value }) })
+      app.component('a-form-item', vue.defineComponent({
+        props: ['validateStatus', 'help'],
+        setup: (props, { slots }) => () => vue.h('section', { 'data-validation': props.validateStatus, 'data-help': props.help }, slots.default?.()),
+      }))
+      return renderToString(app)
+    }
+    assert.doesNotMatch(await render(), /data-validation="error"/)
+    state.value.changePath(['text'], '😀'.repeat(4097))
+    const invalid = await render()
+    assert.match(invalid, /data-validation="error"/)
+    assert.match(invalid, /data-help="messageNotification.templates.telegramTextLimit"/)
+    state.value.changePath(['text'], '已修正')
+    const corrected = await render()
+    assert.doesNotMatch(corrected, /data-validation="error"|data-help=/)
+  } finally {
+    delete dependencies[fieldModule]
+    state.stop()
+  }
+})
