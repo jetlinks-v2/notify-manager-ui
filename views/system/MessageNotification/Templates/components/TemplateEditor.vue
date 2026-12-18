@@ -12,7 +12,7 @@
     <a-form-item v-if="!businessMode" :label="t('messageNotification.templates.description')">
       <a-textarea v-model:value="draft.description" :rows="2" />
     </a-form-item>
-    <p class="template-editor__intro">{{ t(workChannel ? 'messageNotification.recipients.templateHint' : 'messageNotification.templates.visual.contentOnlyHint') }}</p>
+    <p class="template-editor__intro">{{ t(draft.type === 'telegram' && draft.provider === 'bot' ? 'messageNotification.telegram.templateHint' : workChannel ? 'messageNotification.recipients.templateHint' : 'messageNotification.templates.visual.contentOnlyHint') }}</p>
     <a-form-item v-if="needsConfiguration" required>
       <template #label>{{ t('messageNotification.templates.configuration') }} <DocumentHelp code="system/MessageNotification/Templates" help-key="template.configuration" /></template>
       <a-select :value="draft.configId" :options="configOptions"
@@ -65,6 +65,7 @@ import WechatTemplateEditor from './channels/WechatTemplateEditor.vue'
 import VoiceTemplateEditor from './channels/VoiceTemplateEditor.vue'
 import SmsTemplateEditor from './channels/SmsTemplateEditor.vue'
 import WebhookTemplateEditor from './channels/WebhookTemplateEditor.vue'
+import TelegramTemplateEditor from './channels/TelegramTemplateEditor.vue'
 import type { NoticeChannelConfig } from '../../../../../api/notice-center'
 import { provideTemplateVariableEditing } from '../variables/catalog'
 import TemplateVariableInput from '../variables/TemplateVariableInput.vue'
@@ -98,6 +99,7 @@ const channelEditors: Record<string, Component> = {
   'email:embedded': EmailTemplateEditor, 'dingTalk:dingTalkMessage': DingTalkTemplateEditor,
   'dingTalk:dingTalkRobotWebHook': DingTalkTemplateEditor, 'weixin:corpMessage': WechatTemplateEditor,
   'voice:aliyun': VoiceTemplateEditor, 'sms:aliyunSms': SmsTemplateEditor, 'webhook:http': WebhookTemplateEditor,
+  'telegram:bot': TelegramTemplateEditor,
 }
 const channelEditor = computed(() => parsed.value.valid || emailDraft.value ? channelEditors[`${props.draft.type}:${props.draft.provider}`] : undefined)
 // 保留已有绑定；没有有效绑定时必须显式选择，避免多配置场景下无法保存或误选。

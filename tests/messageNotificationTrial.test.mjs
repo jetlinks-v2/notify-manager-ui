@@ -37,6 +37,7 @@ const settings = {
   'dingTalk:dingTalkMessage': { appKey: 'key', appSecret: 'secret', agentId: '1001' },
   'weixin:corpMessage': { corpId: 'corp', corpSecret: 'secret', agentId: '1002' },
   'dingTalk:dingTalkRobotWebHook': { url: 'https://robot.example.test/?secret=credential' },
+  'telegram:bot': { botToken: '123456:fixture', messageTemplateDefaults: { chatId: '-1001234567890123456', messageThreadId: '17' } },
   'webhook:http': { url: 'https://webhook.example.test', headers: [{ key: 'Authorization', value: 'secret' }] },
   'sms:aliyunSms': { regionId: 'cn-shanghai', accessKeyId: 'key', secret: 'secret', testTemplate: { signName: '测试签名', code: 'SMS_REAL', parameters: [{ name: 'code', value: '123456' }] } },
   'voice:aliyun': { regionId: 'cn-shanghai', accessKeyId: 'key', secret: 'secret', testTemplate: { templateType: 'tts', templateCode: 'TTS_REAL', calledShowNumbers: '01012345678', parameters: [{ name: 'name', value: '测试' }] } },
@@ -66,9 +67,10 @@ function apiFixture() {
   }
 }
 
-test('seven provider payloads use explicit single recipients and saved configuration without mutating either', () => {
-  assert.equal(Object.keys(channelTestAdapters).length, 7)
+test('eight provider payloads use explicit single recipients and saved configuration without mutating either', () => {
+  assert.equal(Object.keys(channelTestAdapters).length, 8)
   const expected = {
+    'telegram:bot': { chatId: '-1001234567890123456', text: 'Test message', messageThreadId: 17 },
     'email:embedded': { subject: 'Test title', text: 'Test message', sendTo: ['target@example.test'] },
     'dingTalk:dingTalkMessage': { agentId: '1001', message: 'Test message', userIdList: 'member', toAllUser: false },
     'weixin:corpMessage': { agentId: '1002', message: 'Test message', toUser: 'member' },
@@ -79,7 +81,7 @@ test('seven provider payloads use explicit single recipients and saved configura
   }
   for (const [id, adapter] of Object.entries(channelTestAdapters)) {
     const record = config(id), before = clone(record)
-    const recipient = { email: 'target@example.test', phone: '13800138000', member: 'member', openid: 'openid', group: '', endpoint: '' }[adapter.recipient]
+    const recipient = { email: 'target@example.test', phone: '13800138000', member: 'member', openid: 'openid', group: '', endpoint: '', chat: '-1001234567890123456' }[adapter.recipient]
     const result = buildChannelTest({ config: record, recipient, title: 'Test title', message: 'Test message' })
     assert.deepEqual(result.template.template, expected[id], id)
     assert.equal(result.template.configId, record.id)
@@ -338,4 +340,20 @@ test('settings editor uses named controls and immutable parameter rows, preservi
   assert.equal(props.value.custom, true)
   props.disabled = true; editor.update('code', 'blocked')
   assert.equal(props.value.code, 'SMS_REAL')
+})
+
+test('Telegram trials use explicit Chat ID without reading platform contacts or bindings', async () => {
+  const api = apiFixture()
+  for (const method of ['getCurrentEmail', 'getCurrentPhone', 'getCurrentBindings']) api[method] = () => assert.fail('Telegram must not infer its recipient from platform identity')
+  const trial = useChannelTest(api)
+  trial.show(context(config('telegram:bot'))); await flush()
+  assert.equal(trial.model.value.kind, 'chat')
+  assert.equal(trial.model.value.address, '-1001234567890123456')
+  assert.equal(trial.model.value.canSend, true)
+  trial.setAddress('platform-user'); assert.equal(await trial.send(), false)
+  trial.setAddress('@public_channel'); assert.equal(await trial.send(), true)
+  assert.deepEqual(api.calls[0][1].template, { chatId: '@public_channel', text: trial.model.value.message, messageThreadId: 17 })
+  assert.equal(JSON.stringify(api.calls).includes('botToken'), false)
+  assert.equal(testRecipientIssue('chat', '0'), 'chatInvalid')
+  assert.equal(testRecipientIssue('chat', '-1001234567890123456'), '')
 })

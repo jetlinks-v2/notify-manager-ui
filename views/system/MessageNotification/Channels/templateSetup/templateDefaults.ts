@@ -4,6 +4,7 @@ import { createPrototypeTemplate, prototypeAvailableVariables, type PrototypeTra
 import { buildTemplatePayload, createTemplateDraft } from '../../Templates/model'
 import type { NotificationChannel, NotificationObject, NotificationVariable } from '../../shared'
 import { readWechatAgentId, validWechatAgentId, wechatCorpChannel } from '../wechat/templateDefaults'
+import { telegramChannelId, validTelegramChatId, validTelegramThreadId } from '../../shared/telegram'
 
 export const emailChannel = 'email:embedded'
 export const dingTalkWorkChannel = 'dingTalk:dingTalkMessage'
@@ -14,12 +15,13 @@ export const voiceChannel = 'voice:aliyun'
 export const channelTemplateDefaultsKey = 'messageTemplateDefaults'
 
 export function supportsTemplateSetup(channel?: string): boolean {
-  return !!channel && [wechatCorpChannel, emailChannel, dingTalkWorkChannel, dingTalkRobotChannel, webhookChannel, smsChannel, voiceChannel].includes(channel)
+  return !!channel && [wechatCorpChannel, emailChannel, dingTalkWorkChannel, dingTalkRobotChannel, webhookChannel, smsChannel, voiceChannel, telegramChannelId].includes(channel)
 }
 
 const initialValues = {
   agentId: '', message: '${message}', messageType: 'markdown', title: '${topic}', messageUrl: '',
   templateType: 'tts', templateCode: '', code: '', signName: '',
+  chatId: '', messageThreadId: '',
 }
 export type TemplateSetupValues = typeof initialValues
 export type TemplateSetupKey = Exclude<keyof TemplateSetupValues, 'title' | 'message'>
@@ -30,11 +32,17 @@ export interface TemplateSetupField {
   editor?: 'select' | 'custom'
   maxLength?: number
   options?: NoticeTemplateFieldOption[]
+  optional?: boolean
 }
 
 /** 返回渠道表单需要用户填写的模板参数。 */
 export function templateSetupFields(channel: string, values: TemplateSetupValues): TemplateSetupField[] {
   switch (channel) {
+    case telegramChannelId:
+      return [
+        { key: 'chatId', labelKey: 'messageNotification.telegram.chatId' },
+        { key: 'messageThreadId', labelKey: 'messageNotification.telegram.messageThreadId', optional: true },
+      ]
     case wechatCorpChannel:
       return [{ key: 'agentId', labelKey: 'NoticeCenter.template.field.agentId', editor: 'custom', maxLength: 19 }]
     case dingTalkRobotChannel: {
@@ -69,6 +77,7 @@ export function readTemplateSetup(channel: string, configuration?: NotificationO
   if (channel === dingTalkRobotChannel && typeof messageType === 'string') values.messageType = messageType
   for (const { key } of templateSetupFields(channel, values)) {
     if (typeof stored[key] === 'string') values[key] = stored[key]
+    else if (channel === telegramChannelId && key === 'messageThreadId' && typeof stored[key] === 'number') values[key] = String(stored[key])
   }
   if (channel === wechatCorpChannel) values.agentId = readWechatAgentId(configuration)
   if (channel === dingTalkWorkChannel) {
@@ -85,14 +94,21 @@ function isHttpLink(value: string): boolean {
 export function templateSetupIssues(channel: string, values: TemplateSetupValues): Partial<Record<TemplateSetupKey, string>> {
   const required = 'messageNotification.channels.validation.required'
   const issues: Partial<Record<TemplateSetupKey, string>> = {}
-  for (const { key, options } of templateSetupFields(channel, values)) {
-    if (!values[key].trim()) issues[key] = required
+  for (const { key, options, optional } of templateSetupFields(channel, values)) {
+    if (!values[key].trim() && !optional) issues[key] = required
     else if (options && !options.some(option => option.value === values[key])) issues[key] = 'messageNotification.channels.validation.invalidValue'
   }
   if (channel === wechatCorpChannel && !validWechatAgentId(values.agentId)) {
     issues.agentId = 'messageNotification.channels.templateSetup.agentRequired'
   }
   if (channel === dingTalkWorkChannel && !values.agentId) issues.agentId = required
+  if (channel === telegramChannelId) {
+    if (!validTelegramChatId(values.chatId)) issues.chatId = 'messageNotification.templates.telegramChatIdInvalid'
+    if (values.messageThreadId.trim() && !/^[1-9][0-9]*$/.test(values.messageThreadId.trim())
+      || !validTelegramThreadId(values.messageThreadId.trim() ? Number(values.messageThreadId) : undefined)) {
+      issues.messageThreadId = 'messageNotification.templates.telegramThreadIdInvalid'
+    }
+  }
   if (channel === dingTalkRobotChannel && values.messageType === 'link' && values.messageUrl.trim() && !isHttpLink(values.messageUrl)) {
     issues.messageUrl = 'messageNotification.channels.validation.url'
   }
@@ -101,6 +117,9 @@ export function templateSetupIssues(channel: string, values: TemplateSetupValues
 
 function templateContent(channel: string, values: TemplateSetupValues, prototype?: NotificationObject): NotificationObject {
   switch (channel) {
+    case telegramChannelId:
+      return { ...(prototype ?? { text: '${topic}\n${message}' }), chatId: values.chatId.trim(),
+        ...(values.messageThreadId.trim() ? { messageThreadId: Number(values.messageThreadId) } : {}) }
     case emailChannel:
       return prototype ?? { subject: '${topic}', text: '${message}' }
     case smsChannel:

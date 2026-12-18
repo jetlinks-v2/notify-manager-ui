@@ -194,6 +194,7 @@ export function restoreBusinessDefaultDraft(current: TemplateDraft, prototype: N
   }
   const content = { ...previous, ...cloneNotificationValue(prototype.template) }
   const deliveryFields = ['agentId', 'toUser', 'toParty', 'toTag', 'userIdList', 'sendTo', 'phoneNumber', 'calledNumber',
+    'chatId', 'messageThreadId',
     'atMobiles', 'atUserIds', 'isAtAll', 'code', 'signName', 'templateCode', 'ttsCode', 'templateType']
   for (const key of deliveryFields) if (Object.hasOwn(previous, key)) content[key] = cloneNotificationValue(previous[key])
   if (isEmailDraft(current)) content.sendTo = cloneNotificationValue(current.sendTo)

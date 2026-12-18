@@ -14,7 +14,7 @@
           <dt>{{ item.label }}</dt>
           <dd :class="{ 'record-detail__missing': item.missing }">
             <a-button v-if="item.key === 'messageTemplate' && !item.missing && canGoTemplate" type="link" class="record-detail__link" @click="navigate('templates')">{{ item.value }}<AIcon type="RightOutlined" /></a-button>
-            <span v-else-if="item.key === 'channel' && !item.missing" class="record-detail__channel"><AIcon :type="channelIcon" />{{ item.value }}</span>
+            <span v-else-if="item.key === 'channel' && !item.missing" class="record-detail__channel"><IconValueView :value="channelIcon" :size="16" />{{ item.value }}</span>
             <span v-else>{{ item.value }}</span>
           </dd>
         </div>
@@ -36,6 +36,7 @@
 </template>
 
 <script setup lang="ts">
+import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import DocumentHelp from '@jetlinks-web-core/components/DocumentHelp'
 import { toRef, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'

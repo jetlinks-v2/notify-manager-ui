@@ -1,7 +1,7 @@
 import type { NoticeTemplateEntity, NoticeTemplateVariable } from '@notify-manager-ui/api/notice-center'
 import type { NoticeTemplateChannelNode } from './noticeTemplateModel'
 
-export type NoticeTemplateType = 'dingTalk' | 'weixin' | 'email' | 'voice' | 'sms' | 'webhook'
+export type NoticeTemplateType = 'dingTalk' | 'weixin' | 'email' | 'voice' | 'sms' | 'webhook' | 'telegram'
 export type NoticeTemplateProvider =
   | 'dingTalkMessage'
   | 'dingTalkRobotWebHook'
@@ -11,6 +11,7 @@ export type NoticeTemplateProvider =
   | 'aliyun'
   | 'aliyunSms'
   | 'http'
+  | 'bot'
 
 export type NoticeVariableDefinition = NoticeTemplateVariable & {
   id: string
@@ -97,6 +98,7 @@ export const channelTypeMap: Record<string, NoticeTemplateType> = {
   'notifier-weixin': 'weixin',
   'notifier-voice': 'voice',
   'notifier-webhook': 'webhook',
+  'notifier-telegram': 'telegram',
 }
 
 const fallbackProviderMap: Record<NoticeTemplateType, NoticeTemplateProvider> = {
@@ -106,6 +108,7 @@ const fallbackProviderMap: Record<NoticeTemplateType, NoticeTemplateProvider> = 
   weixin: 'corpMessage',
   voice: 'aliyun',
   webhook: 'http',
+  telegram: 'bot',
 }
 
 export const robotMessageTypeOptions: NoticeTemplateFieldOption[] = [
@@ -209,6 +212,7 @@ export const applyTemplateProviderChange = (
 }
 
 const getDefaultTemplate = (type: string, provider: string): NoticeTemplateData => {
+  if (type === 'telegram' && provider === 'bot') return { chatId: '', text: '' }
   if (type === 'dingTalk' && provider === 'dingTalkRobotWebHook') {
     return {
       messageType: 'markdown',
@@ -426,6 +430,7 @@ export const extractVariableIds = (text: string) => {
 
 export const getVariableSourceText = (payload?: NoticeTemplateEditorPayload) => {
   const template = payload?.template || {}
+  if (payload?.type === 'telegram') return [template.chatId, template.text].map(asText).join('\n')
   return [
     getByPath(template, ['message']),
     getByPath(template, ['markdown', 'title']),
@@ -469,6 +474,7 @@ export const getPreviewTexts = (payload?: NoticeTemplateEditorPayload) => {
     getByPath(template, ['link', 'title']),
   )
   const message = firstText(
+    payload?.type === 'telegram' ? template.text : undefined,
     getByPath(template, ['message']),
     getByPath(template, ['ttsmessage']),
     getByPath(template, ['body']),
@@ -485,6 +491,17 @@ export const getTemplateFieldSchemas = (
   payload: NoticeTemplateEditorPayload,
 ): NoticeTemplateFieldSchema[] => {
   const { type, provider } = context
+  if (type === 'telegram' && provider === 'bot') {
+    return [
+      { key: 'chatId', path: ['chatId'], labelKey: 'messageNotification.telegram.chatId',
+        placeholderKey: 'messageNotification.telegram.chatIdPlaceholder', kind: 'input', required: true },
+      { key: 'messageThreadId', path: ['messageThreadId'], labelKey: 'messageNotification.telegram.messageThreadId',
+        placeholderKey: 'messageNotification.telegram.threadPlaceholder', kind: 'number', min: 1 },
+      // 不使用 DOM maxlength（UTF-16 长度）；保存时按后端相同的 Unicode 码点数量校验。
+      { key: 'text', path: ['text'], labelKey: 'NoticeCenter.template.field.content',
+        placeholderKey: 'NoticeCenter.template.placeholder.content', kind: 'textarea', required: true, rows: 8, copyable: true },
+    ]
+  }
   const dingTalkProviderField: NoticeTemplateFieldSchema = {
     key: 'provider',
     path: ['provider'],

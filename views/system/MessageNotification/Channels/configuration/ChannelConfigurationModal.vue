@@ -32,7 +32,7 @@ const emit = defineEmits<{
   (event: 'change', key: 'name' | 'url', value: string): void
 }>()
 const { t } = useI18n()
-const title = computed(() => t(`messageNotification.channels.${props.model.isRobot ? 'robot' : 'webhook'}.${props.model.isNew ? 'addTitle' : 'editTitle'}`))
+const title = computed(() => t(`messageNotification.channels.${props.model.isRobot ? 'robot' : props.model.channelType === 'webhook' ? 'webhook' : 'configuration'}.${props.model.isNew ? 'addTitle' : 'editTitle'}`))
 const nameLabel = computed(() => t(props.model.isRobot ? 'messageNotification.channels.robot.name' : 'messageNotification.channels.fields.name'))
 </script>
 

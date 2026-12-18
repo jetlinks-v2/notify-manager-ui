@@ -11,7 +11,7 @@ import { templateTextBlocks } from './useTemplateMessageText'
 import { getRecommendedVariables, mergeTemplateVariableDeclarations } from '../../../../notice/template/hooks/noticeTemplateModel'
 import { usedTemplateVariables } from '../variables/definitions'
 
-export type TemplatePreviewKind = 'email' | 'dingTalk' | 'robot' | 'wechat' | 'voice' | 'sms' | 'webhook' | 'generic'
+export type TemplatePreviewKind = 'email' | 'dingTalk' | 'robot' | 'wechat' | 'voice' | 'sms' | 'webhook' | 'telegram' | 'generic'
 interface PreviewProps {
   draft: TemplateDraft
   business?: NoticeChannelConfig
@@ -101,7 +101,7 @@ export function useTemplatePreview(props: PreviewProps) {
     if (!hasKnownTemplatePresentation(props.draft)) return 'generic'
     if (emailDraft.value) return 'email'
     if (props.draft.type === 'dingTalk') return props.draft.provider === 'dingTalkRobotWebHook' ? 'robot' : 'dingTalk'
-    const kinds: Record<string, TemplatePreviewKind> = { weixin: 'wechat', voice: 'voice', sms: 'sms', webhook: 'webhook' }
+    const kinds: Record<string, TemplatePreviewKind> = { weixin: 'wechat', voice: 'voice', sms: 'sms', webhook: 'webhook', telegram: 'telegram' }
     return kinds[props.draft.type] ?? 'generic'
   })
   const markdown = computed(() => kind.value === 'robot' && template.value.messageType === 'markdown')
@@ -127,10 +127,11 @@ export function useTemplatePreview(props: PreviewProps) {
     email: 'messageNotification.channel.email', dingTalk: 'messageNotification.channel.dingTalkCorp',
     robot: 'messageNotification.channel.dingTalkRobot', wechat: 'messageNotification.channel.wechatCorp',
     voice: 'messageNotification.channel.voice', sms: 'messageNotification.channel.sms', webhook: 'messageNotification.channel.webhook',
+    telegram: 'messageNotification.channel.telegram',
   } as Record<string, string>)[kind.value] || 'messageNotification.templates.presentation.channelMessage'))
   const recipients = computed(() => emailDraft.value ? props.draft.sendTo.map(render).join(', ') : render(firstText(
     template.value.toUserName, template.value.toUser, template.value.userIdList, template.value.touser,
-    template.value.phoneNumber, template.value.calledNumber, template.value.CalledNumber)))
+    template.value.phoneNumber, template.value.calledNumber, template.value.CalledNumber, template.value.chatId)))
   const attachmentNames = computed(() => props.draft.attachments.map(item => render(item.name)).join(', '))
   const signature = computed(() => render(template.value.signName))
   const code = computed(() => render(firstText(template.value.code, template.value.ttsCode, template.value.templateCode, template.value.wxTemplateId)))

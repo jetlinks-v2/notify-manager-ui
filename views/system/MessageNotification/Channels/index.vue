@@ -96,12 +96,12 @@
       </template>
     </EqualHeightColumns>
     <ChannelConfigurationModal :model="configurationModal" @close="configurationList.close" @save="configurationList.save" @change="configurationList.change">
-      <ChannelTemplateSetup v-if="configurationModal.open && isRobot" :model="templateSetupModel" mode="fields" @change="templateSetup.change" />
-      <ChannelConfiguration v-else-if="configurationModal.open && entry" :entry="entry" :external-fields="['name']"
+      <ChannelConfiguration v-if="configurationModal.open && entry && !isRobot" :entry="entry" :external-fields="['name']"
         :disabled="configurationModal.disabled" :busy="configurationModal.busy" @field="workspace.changeField" @focus="focusField" />
+      <ChannelTemplateSetup v-if="configurationModal.open && templateSetupModel.available" :model="templateSetupModel" mode="fields" @change="templateSetup.change" />
     </ChannelConfigurationModal>
     <JlConfirmDialog :open="!!configurationDeleteTarget" tone="danger"
-      :title="t(isRobot ? 'messageNotification.channels.robot.deleteTitle' : 'messageNotification.channels.webhook.deleteTitle')"
+      :title="t(isRobot ? 'messageNotification.channels.robot.deleteTitle' : channel?.type === 'webhook' ? 'messageNotification.channels.webhook.deleteTitle' : 'messageNotification.channels.configuration.deleteTitle')"
       :message="configurationDeleteMessage"
       :confirm-text="t('messageNotification.common.delete')" :cancel-text="t('messageNotification.common.cancel')"
       @confirm="configurationList.confirmDelete" @cancel="configurationList.cancelDelete" />
@@ -115,7 +115,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 import { PlusOutlined, SendOutlined } from '@ant-design/icons-vue'
-import { DingTalk, Email, Sms, Voice, Webhook, WeixinCorp } from '@jetlinks-web-core/assets/notice'
+import { DingTalk, Email, Sms, Voice, Webhook, WeixinCorp, Telegram } from '@jetlinks-web-core/assets/notice'
 import AutoTree from '@jetlinks-web-core/components/AutoTree'
 import { useChannelsPage } from './useChannelsPage'
 import ChannelConfiguration from './ChannelConfiguration.vue'
@@ -128,7 +128,7 @@ import ChannelConfigurationList from './configuration/ChannelConfigurationList.v
 import ChannelConfigurationModal from './configuration/ChannelConfigurationModal.vue'
 const ChannelTemplateSetup = defineAsyncComponent(() => import('./templateSetup/ChannelTemplateSetup.vue'))
 defineOptions({ name: 'MessageNotificationChannels' })
-const channelIcons: Record<string, string> = { email: Email, dingTalk: DingTalk, weixin: WeixinCorp, voice: Voice, sms: Sms, webhook: Webhook }
+const channelIcons: Record<string, string> = { email: Email, dingTalk: DingTalk, weixin: WeixinCorp, voice: Voice, sms: Sms, webhook: Webhook, telegram: Telegram }
 const channelIcon = (type: string) => channelIcons[type]
 const {
   templateSetup, templateSetupModel, fillingTemplates, viewMessageTemplates, canFillConfigurationTemplates,

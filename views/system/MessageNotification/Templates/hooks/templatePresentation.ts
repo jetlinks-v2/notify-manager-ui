@@ -9,6 +9,7 @@ import type { TemplateDraft } from '../model'
 const knownProviders = new Set([
   'email:embedded', 'dingTalk:dingTalkMessage', 'dingTalk:dingTalkRobotWebHook',
   'weixin:corpMessage', 'voice:aliyun', 'sms:aliyunSms', 'webhook:http',
+  'telegram:bot',
 ])
 
 /** Only verified provider pairs use the existing specialized fields and message presentation. */

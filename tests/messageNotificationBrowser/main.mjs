@@ -94,7 +94,7 @@ if (flags.has('wechat')) {
   templates.push({ id: 'corp-template', name: '企业微信测试模板', type: 'weixin', provider: 'corpMessage', configId: 'corp-fixture', template: { message: '隔离测试 ${message}' }, variableDefinitions: [{ id: 'message', name: '消息内容', type: 'string', required: true }, { id: 'toUser', name: '企微成员 ID', type: 'string' }] })
 }
 const businessTypes = clone(flags.get('directory') === 'tree' ? templateDirectoryFixture.businessTypes : [])
-if (flags.has('wechatTemplates')) {
+if (flags.has('wechatTemplates') || flags.has('telegram')) {
   businessTypes.push(
     { id: 'wechat-device-topic', provider: 'alarm-device', name: '设备告警', state: 'enabled', channels: [] },
     { provider: 'alarm-device-relieve', name: '设备告警解除', state: 'disabled', channels: [] },
@@ -189,6 +189,10 @@ if (flags.has('workRecipients')) {
   }
 }
 const histories = clone(fixtures.history)
+if (flags.has('telegram')) histories.unshift({ id: 'telegram-history', notifierId: 'telegram-bot', templateId: 'telegram-template',
+  notifyType: 'telegram', provider: 'bot', state: 'success', notifyTime: 1796700000000,
+  receiver: ['-1001234567890123456'], callId: '-1001234567890123456:17', notifyMessage: 'Telegram 设备告警通知',
+  result: { acceptance: 'message_created', messageId: '17' } })
 if (flags.get('history') === 'missing') histories.splice(0, histories.length, { id: 'history-missing', state: 'error' })
 if (flags.get('history') === 'long') {
   histories[0].notifyMessage = `${'设备 B 温度告警发送失败：当前温度已超出阈值，请及时检查设备运行状态。'.repeat(8)}\n第二行历史发送内容仍完整保留。`
@@ -353,13 +357,15 @@ Object.assign(messageNotificationApi, {
       if (index >= 0) business.channels.splice(index, 1)
     }
   },
-  queryTypes: async () => { record('queryTypes', {}); return clone(flags.get('catalog') === 'extended' ? [...channelTypes, extensionType] : channelTypes) },
-  queryProviders: async type => { record('queryProviders', type); if (flags.get('providerError') === type) throw new Error('Provider fixture failure'); return clone(type === extensionType.id ? extensionProviders : flags.has('unifiedTests') && type === 'weixin' ? [...channelProviders.weixin, { id: 'officialMessage', name: '微信服务号' }] : channelProviders[type] || []) },
+  queryTypes: async () => { record('queryTypes', {}); return clone([...(flags.get('catalog') === 'extended' ? [...channelTypes, extensionType] : channelTypes), ...(flags.has('telegram') ? [{ id: 'telegram', name: 'Telegram' }] : [])]) },
+  queryProviders: async type => { record('queryProviders', type); if (flags.get('providerError') === type) throw new Error('Provider fixture failure'); return clone(type === 'telegram' && flags.has('telegram') ? [{ id: 'bot', name: 'Telegram' }] : type === extensionType.id ? extensionProviders : flags.has('unifiedTests') && type === 'weixin' ? [...channelProviders.weixin, { id: 'officialMessage', name: '微信服务号' }] : channelProviders[type] || []) },
   queryAllConfigs: async () => { record('queryAllConfigs', {}); return clone(configs) },
   getConfigMetadata: async (type, provider) => {
     record('getConfigMetadata', { type, provider })
     if (flags.has('metadataError')) throw new Error('Metadata fixture failure')
-    const metadata = clone(type === extensionType.id ? extensionMetadata : flags.has('unifiedTests') && provider === 'officialMessage' ? officialWireMetadata : channelWireMetadata[`${type}:${provider}`])
+    const metadata = clone(type === 'telegram' && flags.has('telegram')
+      ? { name: 'Telegram', properties: [{ property: 'botToken', name: 'Bot token', type: { type: 'password', expands: { required: true } } }] }
+      : type === extensionType.id ? extensionMetadata : flags.has('unifiedTests') && provider === 'officialMessage' ? officialWireMetadata : channelWireMetadata[`${type}:${provider}`])
     if (flags.has('legacyRobotMetadata') && type === 'dingTalk' && provider === 'dingTalkRobotWebHook') metadata.properties = metadata.properties.filter(field => field.property !== 'secret')
     return normalizeNotificationConfigMetadata(metadata)
   },
