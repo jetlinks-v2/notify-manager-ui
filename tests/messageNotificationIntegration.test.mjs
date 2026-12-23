@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { transformSync } from 'esbuild'
 import { createServer } from 'vite'
@@ -84,8 +86,10 @@ const backendActions = permissions => [...new Set(permissions.flatMap(({ permiss
 const notificationCode = page => `system/MessageNotification/${page}`
 
 // Vite performs the production import.meta.glob transform. Unrelated registration and I/O stay inert.
+const cacheDir = await mkdtemp(join(tmpdir(), 'jetlinks-notify-integration-'))
 const server = await createServer({
   configFile: false, root, logLevel: 'silent',
+  cacheDir,
   resolve: { alias: { '@jetlinks-web-core': core } },
   optimizeDeps: { noDiscovery: true, include: [] },
   server: { middlewareMode: true, preTransformRequests: false, watch: null, fs: { allow: [ui] } },
@@ -104,7 +108,10 @@ try {
   assert.ok(moduleLoader.code.includes('/notify-manager-ui/baseMenu.ts'))
   dependencies['@jetlinks-web-core/utils/modules'] = evaluate(moduleLoader.code, resolve(core, 'utils/modules.ts'))
   assembledMenus = load(resolve(core, 'views/init-home/data/index.ts')).default()
-} finally { await server.close() }
+} finally {
+  await server.close()
+  await rm(cacheDir, { recursive: true, force: true })
+}
 
 test('real baseMenu transformation exposes one independent iot group with notify-manager module identity', () => {
   const menus = definition()
