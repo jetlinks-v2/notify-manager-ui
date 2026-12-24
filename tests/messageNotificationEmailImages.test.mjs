@@ -31,7 +31,7 @@ function loadHooks() {
     '@notify-manager-ui/api/notice-center': {},
     '@jetlinks-web/core': { request: {} },
     '@jetlinks-web/utils': { downloadFileByUrl() {}, onlyMessage() {} },
-    '@jetlinks-web-core/utils': { getImageUrl: id => { imageIds.push(id); return `/file/${encodeURIComponent(id)}` } },
+    '../../../services/file-address': { getFileDownloadUrl: value => value },
     '@jetlinks-web-core/components/Upload/utils': {
       createFileUploadCustomRequest() {
         uploadFactories++
@@ -154,7 +154,7 @@ test('successful email images use the real file URL conversion and insert only t
   const response = { success: true, result: { id: 'image/id', others: { accessKey: 'private key' }, metadata: 'not-body-content' } }
   item.loader.requests[0].succeed(response)
   await settle()
-  assert.deepEqual(item.loader.imageIds, ['image/id'])
+  assert.deepEqual(item.loader.imageIds, [])
   assert.deepEqual(item.insertions, [{ url: 'https://console.example/file/image%2Fid?accessKey=private+key', position: { index: 7, length: 0 } }])
   assert.deepEqual(item.callbacks.success, [response])
   assert.equal(item.callbacks.errors.length, 0)
