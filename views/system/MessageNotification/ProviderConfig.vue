@@ -1,11 +1,13 @@
 <template>
-  <p v-if="type === 'sms'" class="hint">{{ t('messageNotification.channelTest.smsManualHint') }}</p>
+  <p v-if="type === 'sms' && !queryCommand" class="hint">{{ t('messageNotification.channelTest.smsManualHint') }}</p>
   <a-form-item name="configuration" :rules="[{ validator: checkConfiguration }]">
     <a-form-item-rest>
       <ChannelConfiguration :entry="entry" :disabled="!!disabled" @field="update" />
     </a-form-item-rest>
   </a-form-item>
-  <NotificationFields :metadata="display" :disabled="disabled" v-model:template="template"
+  <SmsQueryAction v-if="type === 'sms' && queryCommand" :state="sms.state.value"
+    :disabled="!!disabled || !sms.canQuery.value" @query="sms.reload" />
+  <NotificationFields :metadata="display" :suggestions="suggestions" :disabled="disabled" v-model:template="template"
     :placeholders="{ code: 'SMS_123456' }" />
   <slot />
   <TemplatePreview :draft="preview" :channel="channel" :config="sender" editing />
@@ -18,6 +20,8 @@ import NotificationFields from '@jetlinks-web-core/components/NotificationConfig
 import type { NotificationConfigProps, NotificationValues } from '@jetlinks-web-core/components/NotificationConfig/types'
 import { resolveNotificationChannel } from './shared'
 import ChannelConfiguration from './Channels/ChannelConfiguration.vue'
+import SmsQueryAction from './Channels/templateSetup/SmsQueryAction.vue'
+import { useSmsTemplateOptions } from './Channels/templateSetup/useSmsTemplateOptions'
 import type { ChannelDraftEntry } from './Channels/useChannelWorkspace'
 import { channelDefinition } from './Channels/configuration/channelMetadata'
 import { emailSmtpEndpoints, findEmailSmtpEndpoint } from './Channels/configuration/emailSmtpCatalog'
@@ -59,11 +63,19 @@ const entry = computed<ChannelDraftEntry>(() => {
     isNew: true, snapshot: JSON.stringify({ ...base, configuration: {} }), issues: [], definition }
 })
 
+const sms = useSmsTemplateOptions(computed(() => type === 'sms' && props.queryCommand ? entry.value : undefined),
+  computed(() => !props.disabled), props.queryCommand)
+const suggestions = computed(() => type === 'sms' && props.queryCommand
+  ? Object.fromEntries(Object.entries(sms.choices.value).map(([key, options]) => [
+    key, options.map(item => ({ value: String(item.value), label: item.label })),
+  ])) : undefined)
+
 function update(key: string, value: unknown) {
   if (props.disabled) return
   const next = { ...configuration.value, [key]: typeof value === 'number' || typeof value === 'string' ? value : '' }
   const smtp = key === 'host' && findEmailSmtpEndpoint(value)
   if (smtp && smtp.encryption === 'ssl') next.port = smtp.port
+  if (type === 'sms' && configuration.value[key] !== next[key]) template.value = {}
   configuration.value = next
 }
 

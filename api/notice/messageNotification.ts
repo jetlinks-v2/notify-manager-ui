@@ -1,4 +1,5 @@
 import { request } from '@jetlinks-web/core'
+import type { NotificationConfigQuery } from '@jetlinks-web-core/components/NotificationConfig/types'
 import type { AxiosResponseRewrite } from '@jetlinks-web/types'
 import type {
   NotificationHistory,
@@ -44,7 +45,13 @@ function idSegment(id: string): string {
   return encodeURIComponent(id)
 }
 
-function executeNotifierCommand<T>(configId: string, command: string): Promise<T> {
+export const queryNotificationConfig: NotificationConfigQuery = (command, input) =>
+  checked(request.post(`/notifier/command/${idSegment(command)}/_execute`, input, { hiddenError: true }))
+
+type SmsSource = string | ((command: string) => Promise<unknown>)
+
+function executeNotifierCommand<T>(configId: SmsSource, command: string): Promise<T> {
+  if (typeof configId === 'function') return configId(command) as Promise<T>
   return checked<T>(request.post(`/notifier/${idSegment(configId)}/command/${idSegment(command)}/_execute`, {}, { hiddenError: true }))
 }
 
@@ -212,12 +219,12 @@ export const messageNotificationApi = {
     return checked<NotifierConfig>(request.get(`/notifier/config/${idSegment(id)}`))
   },
   /** 只有当前配置下审核通过且有原文的短信模板可用于生成。 */
-  async getSmsTemplates(configId: string): Promise<NoticeSmsTemplateOption[]> {
+  async getSmsTemplates(configId: SmsSource): Promise<NoticeSmsTemplateOption[]> {
     const templates = await executeNotifierCommand<NoticeSmsTemplateOption[]>(configId, 'getSmsTemplates')
     return normalizeNotificationPage(templates).data.filter(item => item?.auditStatus === 'AUDIT_STATE_PASS'
       && nonemptyString(item.templateCode) && nonemptyString(item.templateContent))
   },
-  async getSmsSigns(configId: string): Promise<NoticeSmsSignOption[]> {
+  async getSmsSigns(configId: SmsSource): Promise<NoticeSmsSignOption[]> {
     const signs = await executeNotifierCommand<NoticeSmsSignOption[]>(configId, 'getSmsSigns')
     return normalizeNotificationPage(signs).data.filter(item => item?.auditStatus === 'AUDIT_STATE_PASS' && nonemptyString(item.signName))
   },

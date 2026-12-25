@@ -13,6 +13,11 @@ const browser = await chromium.launch({ channel: process.env.SMOKE_CHROMIUM_CHAN
 const problems = []
 await mkdir(output, { recursive: true })
 
+async function selectSmsRegion(page) {
+  await channelField(page, await t(page, 'messageNotification.channels.fields.regionId')).getByRole('combobox').click()
+  await page.getByText('华东1（杭州）', { exact: true }).click()
+}
+
 const setup = scope => scope.getByRole('region', { name: '消息模板默认配置', exact: true })
 const feedback = scope => scope.getByRole('region', { name: '消息模板', exact: true })
 const text = (scope, name) => scope.getByRole('textbox', { name, exact: true })
@@ -112,20 +117,14 @@ try {
   for (const [key, value] of [['accessKeyId', 'fixture-key'], ['secret', 'fixture-secret']]) {
     await channelField(emptySms, await t(emptySms, `messageNotification.channels.fields.${key}`)).locator('input').fill(value)
   }
-  await editButton(emptySms, '保存凭据').click()
+  await selectSmsRegion(emptySms)
+  await editButton(emptySms, '获取签名和模板').click()
   await emptySms.waitForFunction(() => window.__notificationSmoke.calls.filter(([method]) => method === 'notifierCommand').length === 2)
-  await emptyForm.locator('.ant-select-loading').first().waitFor({ state: 'hidden' })
-  assert.equal(await emptyForm.locator('.ant-alert').count(), 0)
-  const emptyDropdown = emptySms.locator('.ant-select-dropdown:visible')
-  for (const label of ['短信模板编号', '短信签名']) {
-    const select = channelField(emptySms, label).getByRole('combobox')
-    await select.click()
-    await emptyDropdown.waitFor()
-    assert.equal(await emptyDropdown.locator('.ant-select-item-option').count(), 0)
-    await select.press('Escape')
-    await emptyDropdown.waitFor({ state: 'hidden' })
-  }
-  assert.equal(await editButton(emptySms.locator('.notification-channels__footer'), '保存').isDisabled(), true)
+  await emptyForm.locator('.ant-alert').first().waitFor()
+  assert.equal((await snapshot(emptySms)).configs.length, 0)
+  await channelField(emptySms, '短信模板编号').getByRole('combobox').fill('SMS_MANUAL')
+  await channelField(emptySms, '短信签名').getByRole('combobox').fill('手填签名')
+  assert.equal(await editButton(emptySms.locator('.notification-channels__footer'), '保存').isDisabled(), false)
   await emptySms.close()
 
   const email = await open('email:embedded')
@@ -169,18 +168,19 @@ try {
     } else {
       const code = channelField(page, '短信模板编号').getByRole('combobox')
       const sign = channelField(page, '短信签名').getByRole('combobox')
-      assert.equal(await code.isDisabled(), true)
-      assert.equal(await sign.isDisabled(), true)
+      assert.equal(await code.isDisabled(), false)
+      assert.equal(await sign.isDisabled(), false)
       assert.equal((await snapshot(page)).calls.some(([method]) => method === 'notifierCommand'), false)
-      await editButton(page, '保存凭据').click()
+      await selectSmsRegion(page)
+      await editButton(page, '获取签名和模板').click()
       await form.getByText(/短信模板查询失败/).waitFor()
-      assert.equal(await code.isDisabled(), true)
+      assert.equal(await code.isDisabled(), false)
       await channelField(page, '短信签名').locator('.ant-select:not(.ant-select-disabled)').waitFor()
       await editButton(form, await t(page, 'messageNotification.common.retry')).click()
       await form.getByText(/短信模板查询失败/).waitFor({ state: 'hidden' })
       const saved = await snapshot(page)
-      assert.equal(saved.configs.length, 1)
-      const path = `/notifier/${saved.configs[0].id}/command/`
+      assert.equal(saved.configs.length, 0)
+      const path = '/notifier/command/'
       for (const command of ['getSmsTemplates', 'getSmsSigns']) {
         assert.ok(saved.calls.some(([method, url]) => method === 'notifierCommand' && url === `${path}${command}/_execute`))
       }

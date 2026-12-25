@@ -6,19 +6,15 @@
         <QuestionCircleOutlined class="channel-template-setup__help" tabindex="0" :aria-label="t(prefix + 'hint')" />
       </a-tooltip>
     </h3>
-    <p v-if="showFields && model.saveCredentialsFirst" class="channel-template-setup__hint">{{ t(prefix + 'saveCredentialsHint') }}</p>
-    <a-alert v-else-if="showFields && smsOptionsFeedback.length" type="warning" show-icon>
-      <template #message><div v-for="message in smsOptionsFeedback" :key="message">{{ message }}</div></template>
-      <template #action><a-button size="small" :disabled="model.disabled" @click="emit('retryOptions')">{{ t('messageNotification.common.retry') }}</a-button></template>
-    </a-alert>
+    <SmsQueryAction v-if="showFields && model.smsOptionsState" :state="model.smsOptionsState"
+      :disabled="model.disabled || !model.canQuerySms" @query="emit('retryOptions')" />
     <InlineEditForm v-if="showFields" :groups="groups" :messages="formMessages"
       mode="form" :disabled="model.disabled" @change="(key, value) => emit('change', key, value)" @focus="emit('focus', $event)">
       <template #editor="{ field, value, inputId, disabled, update }">
-        <a-select v-if="field.key === 'code' || field.key === 'signName'" :id="inputId" show-search option-filter-prop="label"
-          :value="value ? String(value) : undefined" :options="field.options" :loading="model.smsOptionsState?.[field.key] === 'loading'"
-          :disabled="disabled || !['ready', 'empty'].includes(model.smsOptionsState?.[field.key] ?? 'idle')"
+        <a-auto-complete v-if="field.key === 'code' || field.key === 'signName'" :id="inputId"
+          :value="String(value ?? '')" :options="field.options" :disabled="disabled"
           :aria-label="field.label" aria-required="true"
-          :placeholder="t(field.key === 'code' ? 'NoticeCenter.template.placeholder.smsTemplate' : 'NoticeCenter.template.placeholder.signName')"
+          :placeholder="field.key === 'code' ? 'SMS_123456' : t('NoticeCenter.template.placeholder.signName')"
           :status="field.error ? 'error' : undefined" @update:value="update" />
         <a-input v-else :id="inputId" :value="String(value ?? '')" :disabled="disabled" :maxlength="field.maxLength" inputmode="numeric"
           :aria-label="field.label" aria-required="true" :status="field.error ? 'error' : undefined" @update:value="update" />
@@ -45,6 +41,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { InlineEditForm, type InlineEditGroup, type InlineEditMessages } from '@jetlinks-web-core/components/InlineEditForm'
+import SmsQueryAction from './SmsQueryAction.vue'
 import type { ChannelTemplateSetupModel } from './useChannelTemplateSetup'
 
 const props = defineProps<{ model: ChannelTemplateSetupModel; mode?: 'fields' | 'feedback' }>()
@@ -56,20 +53,6 @@ const smsDefaultsUnavailable = computed(() => props.model.result?.loadFailure ==
 const canFill = computed(() => props.model.canFill && (props.mode !== 'feedback' || failed.value))
 const canView = computed(() => !!(props.model.result?.created || props.model.result?.skipped))
 const showFields = computed(() => props.mode !== 'feedback' && !!props.model.fields.length)
-const smsOptionsFeedback = computed(() => {
-  const states = props.model.smsOptionsState
-  if (!states) return []
-  const fields = [
-    { state: states.code, item: t('NoticeCenter.template.field.smsTemplate') },
-    { state: states.signName, item: t('NoticeCenter.template.field.signName') },
-  ]
-  return fields.flatMap(({ state, item }) => {
-    if (state === 'error' || state === 'forbidden' || state === 'unavailable') {
-      return [t(prefix + 'smsOptionsFailed', { item, reason: t(`messageNotification.state.${state}`) })]
-    }
-    return []
-  })
-})
 const groups = computed<InlineEditGroup[]>(() => [{
   key: 'message-template',
   fields: props.model.fields.map(field => ({

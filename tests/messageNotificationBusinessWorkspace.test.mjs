@@ -375,6 +375,42 @@ test('Aliyun template fields require business defaults even when the channel alr
   assert.deepEqual(Object.keys(issues('sms:aliyunSms', { messageTemplateDefaults: { code: 'SMS_1', signName: '  ' } })), ['signName'])
 })
 
+test('unsaved SMS only sends credentials on request, discards stale options and accepts the identity callback', async t => {
+  const scope = vue.effectScope()
+  t.after(() => scope.stop())
+  const input = { type: 'sms', provider: 'aliyunSms', configuration: { regionId: 'cn-test', accessKeyId: 'id', secret: 'fixture' } }
+  const entry = vue.ref({ isNew: true, draft: { ...input, configuration: { ...input.configuration, testTemplate: { code: 'old' } } } })
+  const calls = []
+  let resolveSign
+  const query = (command, data) => {
+    calls.push([command, data])
+    return command === 'getSmsSigns' ? new Promise(resolve => { resolveSign = resolve })
+      : Promise.resolve([{ auditStatus: 'AUDIT_STATE_PASS', templateCode: 'SMS_TEST', templateContent: 'test' }])
+  }
+  const sms = scope.run(() => useSmsTemplateOptions(entry, vue.ref(true), query))
+  assert.equal(calls.length, 0)
+  const pending = sms.reload()
+  assert.deepEqual(calls, [['getSmsTemplates', input], ['getSmsSigns', input]])
+  entry.value.draft.configuration.secret = 'new'
+  resolveSign([{ auditStatus: 'AUDIT_STATE_PASS', signName: 'stale' }])
+  await pending
+  assert.deepEqual(sms.choices.value, { code: [], signName: [] })
+  const valid = sms.reload()
+  resolveSign([{ auditStatus: 'AUDIT_STATE_PASS', signName: 'new' }, { auditStatus: 'AUDIT_STATE_INIT', signName: 'invalid' }])
+  await valid
+  assert.deepEqual(sms.choices.value.signName.map(x => x.value), ['new'])
+  assert.equal(sms.choices.value.code[0].value, 'SMS_TEST')
+  const standard = scope.run(() => useSmsTemplateOptions(entry, vue.ref(true)))
+  const before = httpCalls.length
+  httpResult = []
+  await standard.reload()
+  const draft = { ...input, configuration: { ...input.configuration, secret: 'new' } }
+  assert.deepEqual(httpCalls.splice(before), [
+    ['post', '/notifier/command/getSmsTemplates/_execute', draft],
+    ['post', '/notifier/command/getSmsSigns/_execute', draft],
+  ])
+})
+
 test('SMS choices load independently and discard stale account responses after a switch or credential edit', async t => {
   const source = id => ({ ...config(id, 'sms', 'aliyunSms'), configuration: { regionId: 'cn-test', accessKeyId: id, secret: 'fixture' } })
   const entry = vue.ref({ isNew: true, draft: source('new') })
@@ -385,9 +421,9 @@ test('SMS choices load independently and discard stale account responses after a
   t.mock.method(messageNotificationApi, 'getSmsSigns', id => new Promise((resolve, reject) => signRequests.push({ id, resolve, reject })))
   const scope = vue.effectScope()
   t.after(() => scope.stop())
-  const { credentialsPending, choices, state, ready } = scope.run(() => useSmsTemplateOptions(entry, canEdit))
+  const { canQuery, choices, state, loading } = scope.run(() => useSmsTemplateOptions(entry, canEdit))
   const settle = () => new Promise(resolve => setImmediate(resolve))
-  assert.equal(credentialsPending.value, true)
+  assert.equal(canQuery.value, true)
   assert.equal(templateRequests.length + signRequests.length, 0)
   for (const id of ['one', 'two']) {
     entry.value = { isNew: false, draft: source(id), baseline: source(id) }
@@ -398,7 +434,7 @@ test('SMS choices load independently and discard stale account responses after a
   templateRequests[1].resolve([{ templateCode: 'SMS_two' }])
   await settle()
   assert.deepEqual(state.value, { code: 'ready', signName: 'loading' })
-  assert.equal(ready.value, false)
+  assert.equal(loading.value, true)
   signRequests[1].reject({ status: 403 })
   templateRequests[0].resolve([{ templateCode: 'SMS_one' }])
   signRequests[0].resolve([{ signName: 'one' }])
@@ -408,7 +444,7 @@ test('SMS choices load independently and discard stale account responses after a
   assert.deepEqual(choices.value.signName, [])
   entry.value.draft.configuration.accessKeyId = 'replacement'
   await settle()
-  assert.equal(credentialsPending.value, true)
+  assert.equal(canQuery.value, true)
   assert.deepEqual(choices.value, { code: [], signName: [] })
   assert.deepEqual(state.value, { code: 'idle', signName: 'idle' })
   entry.value.baseline = clone(entry.value.draft)

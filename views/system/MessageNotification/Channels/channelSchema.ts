@@ -143,15 +143,6 @@ export function validateChannelDraft(draft: NotifierConfigPayload, baseline?: No
 /** A safe payload is derived only after validation; extension settings are preserved by the shared mapper. */
 export function channelConfigPayload(draft: NotifierConfigPayload, baseline?: NotifierConfig, definition?: ChannelDefinition, clearFields: readonly string[] = []): NotifierConfigPayload {
   const payload = buildNotificationConfigPayload({ ...draft, id: draft.id?.trim(), name: draft.name.trim() }, baseline, definition?.secretFields, secretPolicy(draft, definition, clearFields))
-  if (draft.type === 'sms' && draft.provider === 'aliyunSms' && smsCredentialsChanged(draft.configuration, baseline?.configuration)) {
-    // 只清理写入副本。校验或写入失败后，用户改回原凭据仍可沿用草稿中的选值。
-    const defaults = payload.configuration.messageTemplateDefaults
-    if (defaults && typeof defaults === 'object' && !Array.isArray(defaults)) {
-      const choices = defaults as NotificationObject
-      delete choices.code
-      delete choices.signName
-    }
-  }
   const headers = draft.configuration.headers
   if (draft.type === 'webhook' && draft.provider === 'http' && Array.isArray(headers)) {
     payload.configuration.headers = headers.map(row => {

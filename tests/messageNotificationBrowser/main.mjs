@@ -214,8 +214,8 @@ const queryRows = (rows, query) => rows.filter(row => (query.terms || []).every(
   return !term.column || term.termType !== 'eq' || (value && typeof value === 'object' && !Array.isArray(value) ? value.value : value) === term.value
 }))
 
-function smsOptions(configId, templates) {
-  const account = configs.find(config => config.id === decodeURIComponent(configId))
+function smsOptions(configId, templates, draft) {
+  const account = draft ?? configs.find(config => config.id === decodeURIComponent(configId))
   const rotated = account?.configuration.accessKeyId === 'fixture-key-rotated'
   const template = rotated
     ? { templateCode: 'SMS_ROTATED', templateName: '新账号通知', templateContent: '新账号通知 ${message}' }
@@ -252,10 +252,10 @@ notificationRequest.get = async (path, params) => {
 for (const method of ['post', 'put', 'patch', 'remove']) {
   const request = notificationRequest[method]
   notificationRequest[method] = async (path, ...args) => {
-    const smsCommand = method === 'post' && path.match(/^\/notifier\/([^/]+)\/command\/(getSmsTemplates|getSmsSigns)\/_execute$/)
+    const smsCommand = method === 'post' && path.match(/^\/notifier(?:\/([^/]+))?\/command\/(getSmsTemplates|getSmsSigns)\/_execute$/)
     if (smsCommand) {
       record('notifierCommand', path)
-      return smsOptions(smsCommand[1], smsCommand[2] === 'getSmsTemplates')
+      return smsOptions(smsCommand[1], smsCommand[2] === 'getSmsTemplates', smsCommand[1] ? undefined : args[0])
     }
     if (templateSaveFailure && method === 'put' && /^\/notify\/channel\/.+\/_save-with-templates?$/.test(path)) {
       return request(path, ...args)
