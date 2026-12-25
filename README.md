@@ -113,6 +113,10 @@ pnpm exec vue-tsc --noEmit --pretty false -p jetlinks-web-core/tsconfig.json
 
 `baseMenu.json` 的「通知渠道」和「消息模板」叶子均启用 `notifyConfig` 数据权限：模板正文按关联渠道保护；「通知记录」不变。SaaS 固定「所在租户」，私有化固定「全部数据」，由[共用授权编辑器](../../jetlinks-web-core/src/components/MenuAssetPermissionEditor/README.md#消息渠道与消息模板的数据范围)校验。发布后按现有菜单同步流程更新这两个叶子的资产映射；不自动改写现有角色或模板。`node --test tests/messageNotificationContracts.test.mjs` 32 项通过，真实菜单同步与租户隔离待联调。
 
+## 复用通知渠道编辑与预览
+
+模块入口按通知类型和服务商 ID 注册 [ProviderConfig](views/system/MessageNotification/ProviderConfig.vue)。阿里云短信和 SMTP 邮箱沿用 `ChannelConfiguration` 的凭据分组、密码输入和推荐项，地域、主机也可手填。`TemplatePreview` 只接收预览所需的发件人和模板，短信正文为变量示例，实际内容由服务商审核的模板决定。调用页提供业务字段并负责保存。编辑和预览不查询通知资源、不试发，也不要求通知中心菜单权限。
+
 ## 消息渠道图文说明与常驻编辑
 
 企业微信渠道 `weixin:corpMessage` 的右侧说明按 `CorpID`、`Secret`、`AgentId` 排列。`Channels/configuration/channelHelpGuides.ts` 提供 AgentId 获取路径和企业微信自建应用截图。聚焦 `Channels/templateSetup/ChannelTemplateSetup.vue` 的 AgentId 输入框时，桌面滚动到对应章节，窄屏高亮该章节。渠道载荷保留已有扩展配置和未修改的已知密钥。AgentId 的填写和保存参见 [企业微信消息模板自动生成](#企业微信消息模板自动生成)。

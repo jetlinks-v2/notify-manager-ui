@@ -135,7 +135,7 @@ export function useChannelConfiguration(props: ChannelConfigurationProps, change
     const savedSecret = secret && typeof saved === 'string' && !!saved.trim()
     const isSelect = ['boolean', 'enum'].includes(type)
     const pairs = pairKind.value === field.key
-    const editor = secret || (emailOptionsVisible.value && field.key === 'host') || pairs || ['array', 'object', 'date', 'time'].includes(type) ? 'custom'
+    const editor = secret || field.suggestions?.length || (emailOptionsVisible.value && field.key === 'host') || pairs || ['array', 'object', 'date', 'time'].includes(type) ? 'custom'
       : isSelect ? 'select' : ['int', 'long', 'float', 'double'].includes(type) ? 'number' : 'text'
     const pairDisplay = pairs && Array.isArray(saved) ? saved.map(row => `${row[pairKind.value === 'headers' ? 'key' : 'name']}: ${pairKind.value === 'headers' ? notificationSecretMask : row.value}`).join('\n') : undefined
     const trialSettings = readTestSettings(saved)

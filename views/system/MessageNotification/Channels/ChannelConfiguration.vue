@@ -8,6 +8,10 @@
           :visible="fieldDisabled ? false : undefined" :visibility-toggle="!fieldDisabled"
           :aria-label="field.label" :placeholder="field.placeholder" :status="field.error ? 'error' : undefined"
           autocomplete="new-password" @update:value="update" />
+        <a-auto-complete v-else-if="metadataField(field.key)?.suggestions?.length" :id="inputId"
+          :value="typeof value === 'string' ? value : ''" :options="metadataField(field.key)?.suggestions"
+          :filter-option="filterSmtpOption" :disabled="fieldDisabled" :aria-label="field.label"
+          class="channel-configuration__host" @change="update" />
         <a-select v-else-if="field.key === 'email:preset'" :id="inputId"
           :value="typeof value === 'string' ? value : undefined" :options="field.options" :disabled="fieldDisabled"
           :aria-label="field.label" @change="update" />

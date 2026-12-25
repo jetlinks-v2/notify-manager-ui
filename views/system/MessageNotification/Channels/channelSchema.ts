@@ -10,6 +10,7 @@ export interface ChannelField {
   required?: boolean
   property?: NotificationConfigProperty
   options?: NotificationConfigProperty['valueType']['elements']
+  suggestions?: { value: string; label: string }[]
   group?: string
   defaultValue?: unknown
 }
