@@ -15,6 +15,7 @@ export interface ChannelField {
   defaultValue?: unknown
 }
 
+const smsChannel = 'sms:aliyunSms'
 export const smsCredentialFields: ChannelField[] = [
   { key: 'regionId', options: aliyunRegionElements, required: true },
   { key: 'accessKeyId', required: true },
@@ -28,7 +29,7 @@ export const channelConfigFields: Record<string, ChannelField[]> = {
   'dingTalk:dingTalkRobotWebHook': [{ key: 'url', kind: 'secret', required: true }, { key: 'secret', kind: 'secret' }],
   'weixin:corpMessage': [{ key: 'corpId', required: true }, { key: 'corpSecret', kind: 'secret', required: true }],
   'voice:aliyun': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
-  'sms:aliyunSms': smsCredentialFields,
+  [smsChannel]: smsCredentialFields,
   'webhook:http': [{ key: 'url', kind: 'url', required: true }],
   'telegram:bot': [{ key: 'botToken', kind: 'secret', required: true }],
 }
@@ -82,6 +83,15 @@ export function smsCredentialsChanged(draft: NotificationObject, saved?: Notific
     (kind !== 'secret' || !!draft[key]) && draft[key] !== saved[key])
 }
 
+/** 旧短信账号可按 ID 纠正模板。新建、清空地域或换凭据时仍须提供地域。 */
+export function channelFieldRequired(field: ChannelField, draft: NotifierConfigPayload, baseline?: NotifierConfig) {
+  if (field.key === 'regionId' && `${draft.type}:${draft.provider}` === smsChannel
+    && baseline?.id && !hasValue(baseline.configuration.regionId)) {
+    return smsCredentialsChanged(draft.configuration, baseline.configuration)
+  }
+  return field.required
+}
+
 /** 校验与提交共用地址去空白规则，仅处理副本，保留输入草稿和非地址凭据。 */
 function normalizeChannelAddresses(draft: NotifierConfigPayload): NotifierConfigPayload {
   const fields = draft.type === 'email' && draft.provider === 'embedded' ? ['host', 'sender', 'username']
@@ -107,7 +117,7 @@ export function validateChannelDraft(draft: NotifierConfigPayload, baseline?: No
       continue
     }
     const value = draft.configuration[field.key]
-    if (field.required && !hasValue(value) && !(field.kind === 'secret' && hasValue(baseline?.configuration?.[field.key]))) {
+    if (channelFieldRequired(field, draft, baseline) && !hasValue(value) && !(field.kind === 'secret' && hasValue(baseline?.configuration?.[field.key]))) {
       issues.push({ path: field.key, key: 'required' })
     }
     if (field.key === 'port' && field.kind === 'number' && hasValue(value) && (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 65535)) {

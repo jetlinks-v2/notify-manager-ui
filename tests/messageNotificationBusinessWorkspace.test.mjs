@@ -443,6 +443,10 @@ test('saved SMS defaults can be corrected by ID without re-entering credentials 
   entry.value.draft.configuration.messageTemplateDefaults = {}
   assert.equal(setup.prepareForSave(), true)
   assert.equal(setup.model.value.canFill, false)
+  assert.ok(setup.model.value.fields.every(field => field.optional && !field.error))
+  setup.change('code', 'SMS_ONLY')
+  assert.equal(setup.prepareForSave(), false)
+  assert.ok(setup.model.value.fields.find(field => field.key === 'signName').error)
 })
 
 test('SMS choices load independently and discard stale account responses after a switch or credential edit', async t => {

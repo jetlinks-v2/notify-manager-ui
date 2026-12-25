@@ -1352,6 +1352,26 @@ test('inline password updates show the saved replacement and unknown metadata fa
 })
 
 
+test('legacy SMS can correct defaults without a region until credentials change', async () => {
+  const record = sms()
+  record.configuration.messageTemplateDefaults = { code: 'SMS_TYPO', signName: 'Saved' }
+  const io = testApi([record])
+  const loadDefinition = async channel => channelDefinition(channel, channelMetadata[channel.id])
+  const workspace = useChannelWorkspace({ api: io.api, permissions: permissions(), loadDefinition })
+  await workspace.activate('sms:aliyunSms')
+  const editor = useChannelConfiguration(configurationProps(workspace), workspace.changeField)
+  const region = () => editor.formGroups.value.flatMap(group => group.fields).find(field => field.key === 'config:regionId')
+  assert.equal(region().required, false)
+  workspace.changeField('messageTemplateDefaults', { code: 'SMS_CORRECT', signName: 'Saved' })
+  assert.equal(await workspace.save(), true)
+  const saved = io.records.get(record.id).configuration
+  assert.deepEqual(saved, { ...record.configuration, messageTemplateDefaults: { code: 'SMS_CORRECT', signName: 'Saved' } })
+  workspace.changeField('secret', 'replacement')
+  assert.equal(region().required, true)
+  assert.equal(await workspace.save(), false)
+  assert.deepEqual(workspace.entry.value.issues.map(issue => issue.path), ['regionId'])
+})
+
 for (const [channelId, testTemplate] of [
   ['sms:aliyunSms', { signName: 'Saved', code: 'SMS_SAVED', parameters: [{ name: 'code', value: '123456' }] }],
   ['voice:aliyun', { templateType: 'tts', templateCode: 'TTS_SAVED', parameters: [{ name: 'name', value: '测试' }] }],

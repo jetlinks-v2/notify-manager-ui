@@ -13,7 +13,7 @@
       <template #editor="{ field, value, inputId, disabled, update }">
         <a-auto-complete v-if="field.key === 'code' || field.key === 'signName'" :id="inputId"
           :value="String(value ?? '')" :options="field.options" :disabled="disabled"
-          :aria-label="field.label" aria-required="true"
+          :aria-label="field.label" :aria-required="field.required"
           :placeholder="field.key === 'code' ? 'SMS_123456' : t('NoticeCenter.template.placeholder.signName')"
           :status="field.error ? 'error' : undefined" @update:value="update" />
         <a-input v-else :id="inputId" :value="String(value ?? '')" :disabled="disabled" :maxlength="field.maxLength" inputmode="numeric"

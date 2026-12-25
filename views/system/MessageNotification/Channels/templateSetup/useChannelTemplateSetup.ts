@@ -34,6 +34,8 @@ export function useChannelTemplateSetup(
   const sms = useSmsTemplateOptions(computed(() => isSms.value ? current.value : undefined), canEdit)
   const showFields = computed(() => !!current.value?.isNew || isSms.value || channelId.value === wechatCorpChannel)
   const values = computed(() => readTemplateSetup(channelId.value, current.value?.draft.configuration))
+  // 已有渠道可以单独轮换凭据。开始填写默认模板后，编号和签名须成对保存。
+  const optionalSmsDefaults = computed(() => isSms.value && !current.value?.isNew && !values.value.code && !values.value.signName)
   const fields = computed(() => showFields.value ? templateSetupFields(channelId.value, values.value) : [])
   const issues = computed(() => templateSetupIssues(channelId.value, values.value))
   const submittedId = ref<string>()
@@ -45,8 +47,9 @@ export function useChannelTemplateSetup(
   const model = computed(() => ({
     available: !!current.value,
     fields: fields.value.map(field => ({ ...field, value: values.value[field.key],
+      optional: field.optional || optionalSmsDefaults.value,
       options: field.key === 'code' || field.key === 'signName' ? sms.choices.value[field.key] : field.options,
-      error: submittedId.value === current.value?.draft.id ? issues.value[field.key] : undefined })),
+      error: !optionalSmsDefaults.value && submittedId.value === current.value?.draft.id ? issues.value[field.key] : undefined })),
     canQuerySms: sms.canQuery.value,
     smsOptionsState: isSms.value ? sms.state.value : undefined,
     saveBlocked: isSms.value && sms.loading.value,
@@ -73,8 +76,7 @@ export function useChannelTemplateSetup(
   function prepareForSave() {
     const { value: selected } = current
     if (!selected || !showFields.value) return true
-    // 已有渠道允许仅轮换凭据，不强制补填历史模板。
-    if (isSms.value && !selected.isNew && !values.value.code && !values.value.signName) return true
+    if (optionalSmsDefaults.value) return true
     submittedId.value = selected.draft.id
     if (model.value.saveBlocked) return false
     // 工作通知 AgentId 由现有渠道校验标记，错误显示在原字段上。
