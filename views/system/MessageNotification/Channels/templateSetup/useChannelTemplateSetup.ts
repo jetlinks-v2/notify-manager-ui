@@ -12,7 +12,6 @@ import {
 } from './templateDefaults'
 import { fillMessageTemplates, type TemplateFillResult } from './fillMessageTemplates'
 import { useSmsTemplateOptions } from './useSmsTemplateOptions'
-import { smsCredentialsChanged } from '../channelSchema'
 import { telegramChannelId } from '../../shared/telegram'
 
 type Workspace = Pick<ReturnType<typeof useChannelWorkspace>, 'entry' | 'dirty' | 'canEdit' | 'changeField'>
@@ -32,11 +31,8 @@ export function useChannelTemplateSetup(
   const current = computed(() => supportsTemplateSetup(channelId.value) ? entry.value : undefined)
   const configId = computed(() => current.value?.baseline?.id)
   const isSms = computed(() => channelId.value === smsChannel)
-  const settingUpSms = computed(() => isSms.value && !!current.value &&
-    smsCredentialsChanged(current.value.draft.configuration, current.value.baseline?.configuration))
-  const settingUp = computed(() => !!current.value?.isNew || settingUpSms.value)
-  const sms = useSmsTemplateOptions(computed(() => settingUpSms.value ? current.value : undefined), canEdit)
-  const showFields = computed(() => settingUp.value || channelId.value === wechatCorpChannel)
+  const sms = useSmsTemplateOptions(computed(() => isSms.value ? current.value : undefined), canEdit)
+  const showFields = computed(() => !!current.value?.isNew || isSms.value || channelId.value === wechatCorpChannel)
   const values = computed(() => readTemplateSetup(channelId.value, current.value?.draft.configuration))
   const fields = computed(() => showFields.value ? templateSetupFields(channelId.value, values.value) : [])
   const issues = computed(() => templateSetupIssues(channelId.value, values.value))
@@ -52,8 +48,8 @@ export function useChannelTemplateSetup(
       options: field.key === 'code' || field.key === 'signName' ? sms.choices.value[field.key] : field.options,
       error: submittedId.value === current.value?.draft.id ? issues.value[field.key] : undefined })),
     canQuerySms: sms.canQuery.value,
-    smsOptionsState: settingUpSms.value ? sms.state.value : undefined,
-    saveBlocked: settingUpSms.value && sms.loading.value,
+    smsOptionsState: isSms.value ? sms.state.value : undefined,
+    saveBlocked: isSms.value && sms.loading.value,
     disabled: !canEdit.value || context.blocked.value,
     generating: context.generating.value,
     canFill: ready.value && canEdit.value && context.permitted.value,
@@ -73,12 +69,12 @@ export function useChannelTemplateSetup(
     workspace.changeField(storageKey, defaults)
   }
 
-  /** 首次配置校验并保存默认模板值，企业微信继续校验渠道 AgentId。 */
+  /** 校验并保存默认模板值，企业微信继续校验渠道 AgentId。 */
   function prepareForSave() {
     const { value: selected } = current
     if (!selected || !showFields.value) return true
     // 已有渠道允许仅轮换凭据，不强制补填历史模板。
-    if (settingUpSms.value && !selected.isNew && !values.value.code && !values.value.signName) return true
+    if (isSms.value && !selected.isNew && !values.value.code && !values.value.signName) return true
     submittedId.value = selected.draft.id
     if (model.value.saveBlocked) return false
     // 工作通知 AgentId 由现有渠道校验标记，错误显示在原字段上。

@@ -220,7 +220,7 @@ Telegram 首次配置与编辑调整已在 9201 核对：编辑弹窗隐藏默�
 运行时的阿里云语音和短信渠道共用 `views/system/MessageNotification/Channels/templateSetup/`。保存时，具备模板管理权限的账号会为每个缺少该渠道绑定的消息类型创建一份模板。重复保存或手动「补齐消息模板」只处理缺失项。每份模板绑定当前渠道配置，收件号码沿用现有订阅关系，内容可在「消息模板」中逐业务修改。
 
 - **语音**选择文本转语音并填写阿里云模板编号，或选择语音通知并填写录音文件 ID。文本转语音使用各业务的默认正文，自动提取变量。播放次数沿用业务默认值。
-- **短信**　填写地域 ID 和密钥后点击「获取签名和模板」，选择或手填已审核的签名和模板编号，一次保存配置与默认选值。更换凭据时旧选值失效，仍可单独保存凭据变更，不改已有业务模板。单项查询失败可重试或手填。
+- **短信**　填写地域 ID 和密钥后点击「获取签名和模板」，选择或手填已审核的签名和模板编号，一次保存配置与默认选值。已保存的签名和编号可直接修改，凭据未变时点击查询按配置 ID 获取候选，无需重填密钥。查询失败可重试或手填。保存后按已审核的内容补齐缺少的业务模板，不覆盖已有模板。更换凭据会清空旧选值，仍可单独保存凭据变更。
 
 `Channels/templateSetup/useSmsTemplateOptions.ts` 通过 `POST /notifier/command/{commandId}/_execute` 以本次连接参数查询，已保存且凭据未变时使用 `POST /notifier/{id}/command/{commandId}/_execute`。两者沿用 `notifier:save`。消息模板编辑页沿用原 GET 查询与 `notifier:query`。签名和模板编号存入 `configuration.messageTemplateDefaults`。生成缺失的业务模板前，按已保存配置核对审核原文，试发仍读取 `configuration.testTemplate`。
 

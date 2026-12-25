@@ -6,7 +6,7 @@ import { classifyNotificationFailure, type NotificationLoadState } from '../../.
 import { normalizeSmsSigns, normalizeSmsTemplates } from '../../../../notice/template/hooks/noticeTemplateRemoteOptions'
 import type { NoticeTemplateFieldOption } from '../../../../notice/template/hooks/noticeTemplateFormModel'
 import type { ChannelDraftEntry } from '../useChannelWorkspace'
-import { smsCredentialsChanged } from '../channelSchema'
+import { smsCredentialFields, smsCredentialsChanged } from '../channelSchema'
 
 type SmsChoices = { code: NoticeTemplateFieldOption[]; signName: NoticeTemplateFieldOption[] }
 type SmsOptionKey = keyof SmsChoices
@@ -21,10 +21,13 @@ export function useSmsTemplateOptions(entry: Ref<ChannelDraftEntry | undefined>,
     if (current.baseline?.id && !smsCredentialsChanged(configuration, current.baseline.configuration)) {
       return current.baseline.id
     }
-    const { regionId, accessKeyId, secret } = configuration
-    if (typeof regionId !== 'string' || !regionId.trim() || typeof accessKeyId !== 'string' || !accessKeyId.trim()
-      || typeof secret !== 'string' || !secret.trim() || isNotificationSecretMask(secret)) return
-    return (command: string) => query(command, { type, provider, configuration: { regionId, accessKeyId, secret } })
+    const credentials: Record<string, string> = {}
+    for (const { key, kind } of smsCredentialFields) {
+      const value = configuration[key]
+      if (typeof value !== 'string' || !value.trim() || (kind === 'secret' && isNotificationSecretMask(value))) return
+      credentials[key] = value
+    }
+    return (command: string) => query(command, { type, provider, configuration: credentials })
   })
   const choices = shallowRef<SmsChoices>({ code: [], signName: [] })
   const state = ref<Record<SmsOptionKey, NotificationLoadState>>({ code: 'idle', signName: 'idle' })
@@ -54,12 +57,11 @@ export function useSmsTemplateOptions(entry: Ref<ChannelDraftEntry | undefined>,
       load('signName', async () => normalizeSmsSigns(await messageNotificationApi.getSmsSigns(id))),
     ])
   }
-  watch(source, value => {
+  watch(source, () => {
     ++generation
     choices.value = { code: [], signName: [] }
     state.value = { code: 'idle', signName: 'idle' }
-    if (typeof value === 'string') void reload()
-  }, { immediate: true, flush: 'sync' })
+  }, { flush: 'sync' })
   onScopeDispose(() => { ++generation })
   const loading = computed(() => state.value.code === 'loading' || state.value.signName === 'loading')
   return { canQuery: computed(() => !!source.value), choices, state, loading, reload }

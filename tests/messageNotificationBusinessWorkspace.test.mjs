@@ -411,6 +411,40 @@ test('unsaved SMS only sends credentials on request, discards stale options and 
   ])
 })
 
+test('saved SMS defaults can be corrected by ID without re-entering credentials or changing existing templates', async t => {
+  const { useChannelTemplateSetup } = load(resolve(root, 'views/system/MessageNotification/Channels/templateSetup/useChannelTemplateSetup.ts'))
+  const channel = notificationChannels.find(value => value.id === 'sms:aliyunSms')
+  const saved = { ...config('account', channel.type, channel.provider), configuration: {
+    regionId: 'cn-test', accessKeyId: 'id', secret: '******',
+    messageTemplateDefaults: { code: 'SMS_TYPO', signName: 'example' },
+  } }
+  const draft = clone(saved)
+  draft.configuration.secret = ''
+  const entry = vue.ref({ isNew: false, baseline: saved, draft })
+  const requested = []
+  t.mock.method(messageNotificationApi, 'getSmsTemplates', async id => { requested.push(id); return [{ templateCode: 'SMS_OK' }] })
+  t.mock.method(messageNotificationApi, 'getSmsSigns', async id => { requested.push(id); return [{ signName: 'example' }] })
+  const scope = vue.effectScope()
+  t.after(() => scope.stop())
+  const setup = scope.run(() => useChannelTemplateSetup({
+    entry, canEdit: vue.ref(true), dirty: vue.ref(false),
+    changeField: (key, value) => { entry.value.draft.configuration[key] = value },
+  }, {
+    channel: vue.ref(channel), permitted: vue.ref(true), blocked: vue.ref(false), generating: vue.ref(false), translate: key => key,
+  }))
+  assert.deepEqual(setup.model.value.fields.map(field => field.value), ['SMS_TYPO', 'example'])
+  assert.deepEqual(requested, [])
+  await setup.reloadSmsOptions()
+  assert.deepEqual(requested, ['account', 'account'])
+  setup.change('code', 'SMS_OK')
+  assert.equal(setup.prepareForSave(), true)
+  assert.deepEqual(draft.configuration.messageTemplateDefaults, { code: 'SMS_OK', signName: 'example' })
+  assert.equal(saved.configuration.messageTemplateDefaults.code, 'SMS_TYPO')
+  entry.value.draft.configuration.messageTemplateDefaults = {}
+  assert.equal(setup.prepareForSave(), true)
+  assert.equal(setup.model.value.canFill, false)
+})
+
 test('SMS choices load independently and discard stale account responses after a switch or credential edit', async t => {
   const source = id => ({ ...config(id, 'sms', 'aliyunSms'), configuration: { regionId: 'cn-test', accessKeyId: id, secret: 'fixture' } })
   const entry = vue.ref({ isNew: true, draft: source('new') })
@@ -421,12 +455,13 @@ test('SMS choices load independently and discard stale account responses after a
   t.mock.method(messageNotificationApi, 'getSmsSigns', id => new Promise((resolve, reject) => signRequests.push({ id, resolve, reject })))
   const scope = vue.effectScope()
   t.after(() => scope.stop())
-  const { canQuery, choices, state, loading } = scope.run(() => useSmsTemplateOptions(entry, canEdit))
+  const { canQuery, choices, state, loading, reload } = scope.run(() => useSmsTemplateOptions(entry, canEdit))
   const settle = () => new Promise(resolve => setImmediate(resolve))
   assert.equal(canQuery.value, true)
   assert.equal(templateRequests.length + signRequests.length, 0)
   for (const id of ['one', 'two']) {
     entry.value = { isNew: false, draft: source(id), baseline: source(id) }
+    void reload()
     await settle()
   }
   assert.deepEqual(templateRequests.map(request => request.id), ['one', 'two'])
@@ -448,6 +483,7 @@ test('SMS choices load independently and discard stale account responses after a
   assert.deepEqual(choices.value, { code: [], signName: [] })
   assert.deepEqual(state.value, { code: 'idle', signName: 'idle' })
   entry.value.baseline = clone(entry.value.draft)
+  void reload()
   await settle()
   assert.equal(templateRequests[2].id, 'two')
   assert.equal(signRequests[2].id, 'two')

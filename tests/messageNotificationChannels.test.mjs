@@ -1372,6 +1372,11 @@ for (const [channelId, testTemplate] of [
     assert.equal(editor.formGroups.value.flatMap(group => group.fields).some(field => field.key === 'config:testTemplate'), false)
   }
   editor.changeValue('config:accessKeyId', 'updated-key')
+  if (type === 'sms') {
+    assert.equal(await workspace.save(), false)
+    assert.deepEqual(workspace.entry.value.issues.map(issue => issue.path), ['regionId'])
+    editor.changeValue('config:regionId', 0)
+  }
   assert.equal(await workspace.save(), true)
   assert.deepEqual(io.records.get(record.id).configuration.testTemplate, record.configuration.testTemplate)
   assert.equal(io.records.get(record.id).configuration.secret, 'saved-secret')

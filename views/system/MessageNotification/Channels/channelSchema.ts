@@ -15,6 +15,12 @@ export interface ChannelField {
   defaultValue?: unknown
 }
 
+export const smsCredentialFields: ChannelField[] = [
+  { key: 'regionId', options: aliyunRegionElements, required: true },
+  { key: 'accessKeyId', required: true },
+  { key: 'secret', kind: 'secret', required: true },
+]
+
 /** Field IDs follow provider metadata; SMTP options stay in properties rather than a synthetic secure flag. */
 export const channelConfigFields: Record<string, ChannelField[]> = {
   'email:embedded': [{ key: 'host', required: true }, { key: 'port', kind: 'number' }, { key: 'sender' }, { key: 'username' }, { key: 'password', kind: 'secret' }],
@@ -22,7 +28,7 @@ export const channelConfigFields: Record<string, ChannelField[]> = {
   'dingTalk:dingTalkRobotWebHook': [{ key: 'url', kind: 'secret', required: true }, { key: 'secret', kind: 'secret' }],
   'weixin:corpMessage': [{ key: 'corpId', required: true }, { key: 'corpSecret', kind: 'secret', required: true }],
   'voice:aliyun': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
-  'sms:aliyunSms': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
+  'sms:aliyunSms': smsCredentialFields,
   'webhook:http': [{ key: 'url', kind: 'url', required: true }],
   'telegram:bot': [{ key: 'botToken', kind: 'secret', required: true }],
 }
@@ -72,8 +78,8 @@ function effectiveHeaderValue(key: string, value: unknown, baseline?: NotifierCo
 
 /** 短信选项属于已保存的账号。密钥输入留空表示沿用该配置的原密钥。 */
 export function smsCredentialsChanged(draft: NotificationObject, saved?: NotificationObject): boolean {
-  return !saved || draft.regionId !== saved.regionId || draft.accessKeyId !== saved.accessKeyId
-    || Boolean(draft.secret && draft.secret !== saved.secret)
+  return !saved || smsCredentialFields.some(({ key, kind }) =>
+    (kind !== 'secret' || !!draft[key]) && draft[key] !== saved[key])
 }
 
 /** 校验与提交共用地址去空白规则，仅处理副本，保留输入草稿和非地址凭据。 */

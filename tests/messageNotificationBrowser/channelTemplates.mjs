@@ -191,13 +191,25 @@ try {
       await form.getByText(await t(page, 'messageNotification.channels.validation.required'), { exact: true }).waitFor()
       await sign.click()
       await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '测试签名' }).click()
+      await code.fill('SMS_TYPO')
+      await saveChannelDraft(page)
+      await feedback(page).getByText(await t(page, 'messageNotification.channels.templateSetup.loadFailure'), { exact: true }).waitFor()
+      const account = (await snapshot(page)).configs[0]
+      assert.equal(account.configuration.messageTemplateDefaults.code, 'SMS_TYPO')
+      await editButton(page, '获取签名和模板').click()
+      await code.click()
+      await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '设备告警 (SMS_FIXTURE)' }).click()
+      assert.ok((await snapshot(page)).calls.some(([method, url]) =>
+        method === 'notifierCommand' && url === `/notifier/${account.id}/command/getSmsTemplates/_execute`))
     }
     await saveChannelDraft(page)
     await summary(page, 4, 0)
-    await form.waitFor({ state: 'hidden' })
-    await guide.waitFor({ state: 'hidden' })
-    const editingDescription = await t(page, `messageNotification.channels.guidance.${type}.steps.1.description`)
-    await page.locator('.notification-channels__heading').getByText(editingDescription, { exact: true }).waitFor()
+    if (type === 'voice') {
+      await form.waitFor({ state: 'hidden' })
+      await guide.waitFor({ state: 'hidden' })
+      const editingDescription = await t(page, `messageNotification.channels.guidance.${type}.steps.1.description`)
+      await page.locator('.notification-channels__heading').getByText(editingDescription, { exact: true }).waitFor()
+    }
     const { config, generated } = await savedTemplates(page, type, provider)
     const defaults = type === 'sms' ? { code: 'SMS_FIXTURE', signName: '测试签名' } : { templateType: 'voice', templateCode: 'fixture.wav' }
     assert.deepEqual(config.configuration.messageTemplateDefaults, defaults)
@@ -246,7 +258,7 @@ try {
       }, config.id)
       const keyField = channelField(page, await t(page, 'messageNotification.channels.fields.accessKeyId'))
       await keyField.locator('input').waitFor()
-      await form.waitFor({ state: 'hidden' })
+      await form.waitFor()
       await keyField.locator('input').fill('')
       await saveChannelDraft(page)
       await keyField.getByText(await t(page, 'messageNotification.channels.validation.required'), { exact: true }).waitFor()
@@ -255,7 +267,7 @@ try {
       const before = (await snapshot(page)).calls.length
       await saveChannelDraft(page)
       await page.locator('.notification-channels__footer .ant-btn-primary:disabled:not(.ant-btn-loading)').waitFor()
-      await form.waitFor({ state: 'hidden' })
+      await form.waitFor()
       const saved = await snapshot(page)
       assert.equal(saved.configs.length, 1)
       assert.equal(saved.configs[0].id, config.id)
