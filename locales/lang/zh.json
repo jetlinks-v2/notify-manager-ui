@@ -953,6 +953,7 @@
   "messageNotification.channelTest.placeholder.openid": "当前公众号的 OpenID",
   "messageNotification.channelTest.fields.agentId": "AgentId（应用 ID）",
   "messageNotification.channelTest.fields.testTemplate": "测试消息设置",
+  "messageNotification.channelTest.smsManualHint": "请在服务商控制台创建验证码模板，填写已审核的签名和模板编号。",
   "messageNotification.channelTest.fields.signName": "短信签名",
   "messageNotification.channelTest.fields.code": "短信模板编号",
   "messageNotification.channelTest.fields.templateType": "语音模板类型",

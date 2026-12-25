@@ -1,10 +1,11 @@
 <template>
+  <p v-if="type === 'sms'" class="hint">{{ t('messageNotification.channelTest.smsManualHint') }}</p>
   <a-form-item name="configuration" :rules="[{ validator: checkConfiguration }]">
     <a-form-item-rest>
       <ChannelConfiguration :entry="entry" :disabled="!!disabled" @field="update" />
     </a-form-item-rest>
   </a-form-item>
-  <NotificationFields :metadata="metadata" :disabled="disabled" v-model:template="template"
+  <NotificationFields :metadata="display" :disabled="disabled" v-model:template="template"
     :placeholders="{ code: 'SMS_123456' }" />
   <slot />
   <TemplatePreview :draft="preview" :channel="channel" :config="sender" editing />
@@ -31,6 +32,13 @@ const { t } = useI18n()
 const { type, id: provider, name } = props.metadata
 const channel = resolveNotificationChannel(type, provider)!
 const base = { type, provider, name }
+const display = computed(() => ({
+  ...props.metadata,
+  template: props.metadata.template.map(field => ({
+    ...field, name: t(type === 'sms' ? 'messageNotification.channelTest.fields.' + field.id
+      : 'messageNotification.templates.' + field.id, field.name || field.id),
+  })),
+}))
 
 // 沿用渠道配置的分组、凭据编辑和推荐项。这里只编辑调用方给出的字段，推荐值也允许手填。
 const entry = computed<ChannelDraftEntry>(() => {
@@ -62,11 +70,12 @@ function update(key: string, value: unknown) {
 async function checkConfiguration() {
   for (const field of props.metadata.configuration) {
     const value = configuration.value[field.id]
-    if (field.id === 'port') {
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 65535)
-        throw new Error(t('messageNotification.channels.validation.port'))
-    } else if (typeof value !== 'string' || !value.trim() || value.length > 256) {
-      throw new Error(field.name + ' · ' + t('messageNotification.channels.validation.invalidValue'))
+    // 端口范围由原有数字输入和调用方的提交校验处理，元数据表单也共用提交校验。
+    const invalid = field.type === 'int' ? !Number.isInteger(value)
+      : typeof value !== 'string' || !value.trim() || value.length > 256
+    if (invalid) {
+      const label = t('messageNotification.channels.fields.' + field.id, field.name || field.id)
+      throw new Error(label + ' · ' + t('messageNotification.channels.validation.invalidValue'))
     }
   }
 }
@@ -79,3 +88,7 @@ const preview = computed(() => createTemplateDraft({
     ? { text: escapeEmailText(props.previewText ?? '') } : { message: props.previewText }) },
 }))
 </script>
+
+<style scoped>
+.hint { color: var(--text-color-secondary); font-size: var(--fs-12); margin: 0 0 var(--space-3); }
+</style>

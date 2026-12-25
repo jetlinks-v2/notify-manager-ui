@@ -953,6 +953,7 @@
   "messageNotification.channelTest.placeholder.openid": "OpenID for this official account",
   "messageNotification.channelTest.fields.agentId": "AgentId (application ID)",
   "messageNotification.channelTest.fields.testTemplate": "Test message settings",
+  "messageNotification.channelTest.smsManualHint": "Create a verification template in the provider console. Enter the approved signature and template ID.",
   "messageNotification.channelTest.fields.signName": "SMS signature",
   "messageNotification.channelTest.fields.code": "SMS template code",
   "messageNotification.channelTest.fields.templateType": "Voice template type",

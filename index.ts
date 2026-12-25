@@ -3,6 +3,7 @@ import type { RegistryAction } from '@jetlinks-web-core/types/module'
 import { getModuleRoutesMap } from '@jetlinks-web/utils'
 import { moduleRegistry } from '@jetlinks-web-core/utils/module-registry'
 import registerSetting from './register'
+import { resolveNotificationChannel } from './views/system/MessageNotification/shared/catalog'
 import { name } from './package.json'
 import { registerNotificationHelpPoints } from './documentHelpPoints'
 
@@ -17,9 +18,11 @@ const getComponents = () => ({})
 // 延迟加载通知表单与模板预览，不要求调用页具备通知中心的菜单和管理权限。
 const providerConfig = defineAsyncComponent(() => import('./views/system/MessageNotification/ProviderConfig.vue'))
 const getRegisterComponents = (): RegistryAction[] => [
-  { targetPage: 'notification-config', targetModule: 'sms', code: 'aliyunSms', component: providerConfig },
-  { targetPage: 'notification-config', targetModule: 'email', code: 'embedded', component: providerConfig },
-]
+  ['sms', 'aliyunSms'], ['email', 'embedded'],
+].map(([type, provider]) => ({
+  targetPage: 'notification-config', targetModule: type, code: provider, component: providerConfig,
+  extraOptions: { labelKey: resolveNotificationChannel(type, provider)?.labelKey },
+}))
 
 const getCoreRouteOverrides = () => []
 

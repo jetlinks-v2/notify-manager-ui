@@ -953,6 +953,7 @@
   "messageNotification.channelTest.placeholder.openid": "この公式アカウントの OpenID",
   "messageNotification.channelTest.fields.agentId": "AgentId（アプリ ID）",
   "messageNotification.channelTest.fields.testTemplate": "テストメッセージ設定",
+  "messageNotification.channelTest.smsManualHint": "サービスの管理画面で認証コード用テンプレートを作成し、承認済みの署名とテンプレート ID を入力してください。",
   "messageNotification.channelTest.fields.signName": "SMS 署名",
   "messageNotification.channelTest.fields.code": "SMS テンプレート番号",
   "messageNotification.channelTest.fields.templateType": "音声テンプレート種類",

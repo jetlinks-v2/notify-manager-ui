@@ -115,7 +115,7 @@ pnpm exec vue-tsc --noEmit --pretty false -p jetlinks-web-core/tsconfig.json
 
 ## 复用通知渠道编辑与预览
 
-模块入口按通知类型和服务商 ID 注册 [ProviderConfig](views/system/MessageNotification/ProviderConfig.vue)。阿里云短信和 SMTP 邮箱沿用 `ChannelConfiguration` 的凭据分组、密码输入和推荐项，地域、主机也可手填。`TemplatePreview` 只接收预览所需的发件人和模板，短信正文为变量示例，实际内容由服务商审核的模板决定。调用页提供业务字段并负责保存。编辑和预览不查询通知资源、不试发，也不要求通知中心菜单权限。
+模块入口按通知类型和服务商 ID 注册 [ProviderConfig](views/system/MessageNotification/ProviderConfig.vue)。服务商名称取自通知目录的 `labelKey`，配置字段、模板字段和短信审核提示复用通知中心的语言包。只对已注册的类型与服务商组合应用这些文案。阿里云短信和 SMTP 邮箱沿用 `ChannelConfiguration` 的凭据分组、密码输入和推荐项，地域、主机也可手填。`TemplatePreview` 只接收预览所需的发件人和模板，短信正文为变量示例，实际内容由服务商审核的模板决定。调用页提供业务字段并负责保存。编辑和预览不查询通知资源、不试发，也不要求通知中心菜单权限。
 
 ## 消息渠道图文说明与常驻编辑
 
