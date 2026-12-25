@@ -113,7 +113,7 @@ try {
     await channelField(emptySms, await t(emptySms, `messageNotification.channels.fields.${key}`)).locator('input').fill(value)
   }
   await editButton(emptySms, '保存凭据').click()
-  await emptySms.waitForFunction(() => window.__notificationSmoke.calls.filter(([method]) => method === 'remoteOption').length === 2)
+  await emptySms.waitForFunction(() => window.__notificationSmoke.calls.filter(([method]) => method === 'notifierCommand').length === 2)
   await emptyForm.locator('.ant-select-loading').first().waitFor({ state: 'hidden' })
   assert.equal(await emptyForm.locator('.ant-alert').count(), 0)
   const emptyDropdown = emptySms.locator('.ant-select-dropdown:visible')
@@ -148,7 +148,7 @@ try {
   await email.close()
 
   for (const [type, provider] of [['voice', 'aliyun'], ['sms', 'aliyunSms']]) {
-    const page = await open(`${type}:${provider}`, type === 'voice' ? 390 : 1440, type === 'sms' ? 'fail=remoteOption' : '')
+    const page = await open(`${type}:${provider}`, type === 'voice' ? 390 : 1440, type === 'sms' ? 'fail=notifierCommand' : '')
     const form = setup(page)
     const guide = page.locator(`.channel-help [data-help-section="${type}Template"]`)
     await guide.waitFor()
@@ -171,7 +171,7 @@ try {
       const sign = channelField(page, '短信签名').getByRole('combobox')
       assert.equal(await code.isDisabled(), true)
       assert.equal(await sign.isDisabled(), true)
-      assert.equal((await snapshot(page)).calls.some(([method]) => method === 'remoteOption'), false)
+      assert.equal((await snapshot(page)).calls.some(([method]) => method === 'notifierCommand'), false)
       await editButton(page, '保存凭据').click()
       await form.getByText(/短信模板查询失败/).waitFor()
       assert.equal(await code.isDisabled(), true)
@@ -180,8 +180,10 @@ try {
       await form.getByText(/短信模板查询失败/).waitFor({ state: 'hidden' })
       const saved = await snapshot(page)
       assert.equal(saved.configs.length, 1)
-      const path = `/notifier/sms/aliyun/${saved.configs[0].id}/`
-      for (const route of ['templates', 'signs']) assert.ok(saved.calls.some(([method, url]) => method === 'remoteOption' && url === path + route))
+      const path = `/notifier/${saved.configs[0].id}/command/`
+      for (const command of ['getSmsTemplates', 'getSmsSigns']) {
+        assert.ok(saved.calls.some(([method, url]) => method === 'notifierCommand' && url === `${path}${command}/_execute`))
+      }
       assert.equal(saved.calls.some(([method]) => method === 'saveBusinessTemplate' || method === 'saveBusinessTemplates'), false)
       await code.click()
       await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '设备告警 (SMS_FIXTURE)' }).click()
@@ -261,7 +263,7 @@ try {
       assert.equal(saved.configs[0].configuration.messageTemplateDefaults?.code, undefined)
       assert.equal(saved.configs[0].configuration.messageTemplateDefaults?.signName, undefined)
       assert.deepEqual(saved.templates.filter(item => item.configId === config.id), generated)
-      assert.deepEqual(saved.calls.slice(before).filter(([method]) => ['remoteOption', 'saveBusinessTemplate', 'saveBusinessTemplates'].includes(method)), [])
+      assert.deepEqual(saved.calls.slice(before).filter(([method]) => ['remoteOption', 'notifierCommand', 'saveBusinessTemplate', 'saveBusinessTemplates'].includes(method)), [])
     }
     await page.close()
   }

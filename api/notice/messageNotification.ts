@@ -18,7 +18,7 @@ import { classifyNotificationFailure, normalizeNotificationPage, NotificationReq
 import { readHistoryCounts } from './notificationHistoryCounts'
 import { httpWebhookConfigMetadata, normalizeNotificationConfigMetadata } from './notificationConfigMetadata'
 import {
-  queryAliyunSmsSigns_api, queryAliyunSmsTemplates_api, type NoticeChannelConfig, type NoticeChannelTemplateItem,
+  type NoticeChannelConfig, type NoticeChannelTemplateItem,
   type NoticeProviderTemplateInfo, type NoticeSmsSignOption, type NoticeSmsTemplateOption,
 } from '../notice-center'
 
@@ -42,6 +42,10 @@ export async function checked<T>(operation: Promise<AxiosResponseRewrite<T>>): P
 function idSegment(id: string): string {
   if (!id.trim()) throw new NotificationRequestError('error')
   return encodeURIComponent(id)
+}
+
+function executeNotifierCommand<T>(configId: string, command: string): Promise<T> {
+  return checked<T>(request.post(`/notifier/${idSegment(configId)}/command/${idSegment(command)}/_execute`, {}, { hiddenError: true }))
 }
 
 function nonemptyString(value: unknown): value is string {
@@ -209,12 +213,12 @@ export const messageNotificationApi = {
   },
   /** 只有当前配置下审核通过且有原文的短信模板可用于生成。 */
   async getSmsTemplates(configId: string): Promise<NoticeSmsTemplateOption[]> {
-    const templates = await checked(queryAliyunSmsTemplates_api(configId))
+    const templates = await executeNotifierCommand<NoticeSmsTemplateOption[]>(configId, 'getSmsTemplates')
     return normalizeNotificationPage(templates).data.filter(item => item?.auditStatus === 'AUDIT_STATE_PASS'
       && nonemptyString(item.templateCode) && nonemptyString(item.templateContent))
   },
   async getSmsSigns(configId: string): Promise<NoticeSmsSignOption[]> {
-    const signs = await checked(queryAliyunSmsSigns_api(configId))
+    const signs = await executeNotifierCommand<NoticeSmsSignOption[]>(configId, 'getSmsSigns')
     return normalizeNotificationPage(signs).data.filter(item => item?.auditStatus === 'AUDIT_STATE_PASS' && nonemptyString(item.signName))
   },
   /** 补齐前按配置重新校对选值，避免用已撤销的签名或过期的模板正文创建业务模板。 */

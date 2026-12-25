@@ -226,7 +226,7 @@ Telegram 首次配置与编辑调整已在 9201 核对：编辑弹窗隐藏默�
 
 `tests/messageNotificationBrowser/channelTemplates.mjs` 使用隔离数据验证两项为空时均可展开，以及查询失败后重试。147 项相关测试、定向样式检查和模块构建通过。工作区未配置独立 lint 脚本。从 `runtime-ui/` 执行 `./node_modules/.bin/vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json` 仍报告 196 条既有诊断，改动前后逐项一致。
 
-`Channels/templateSetup/useSmsTemplateOptions.ts` 通过 `api/notice/messageNotification.ts` 按首次配置所用的通知配置 ID 独立加载 `/notifier/sms/aliyun/{configId}/templates` 和 `/notifier/sms/aliyun/{configId}/signs`。任一列表查询成功后，对应下拉框即可展开。查询失败按模板或签名提示，并提供「重新加载」。首次保存默认配置需要两组已审核的选项，已选择的值在重试查询时保留。渠道默认值保存在 `configuration.messageTemplateDefaults`。更换凭据时，`Channels/channelSchema.ts` 在保存请求里清除原账号的选值。`Channels/templateSetup/fillMessageTemplates.ts` 创建第一份缺失的短信模板前，会重新核对模板、签名及审核原文。渠道试发独立读取 `configuration.testTemplate`。
+`Channels/templateSetup/useSmsTemplateOptions.ts` 通过 `api/notice/messageNotification.ts` 按首次保存的通知配置 ID，通过 `POST /notifier/{id}/command/{commandId}/_execute` 分别执行 `getSmsTemplates` 和 `getSmsSigns`，使用渠道新增或编辑已有的 `notifier:save` 权限。消息模板编辑页继续使用原来的签名和模板 GET 路径，仅需 `notifier:query`。任一列表查询成功后，对应下拉框即可展开。查询失败按模板或签名提示，并提供「重新加载」。首次保存默认配置需要两组已审核的选项，已选择的值在重试查询时保留。渠道默认值保存在 `configuration.messageTemplateDefaults`。更换凭据时，`Channels/channelSchema.ts` 在保存请求里清除原账号的选值。`Channels/templateSetup/fillMessageTemplates.ts` 创建第一份缺失的短信模板前，会重新核对模板、签名及审核原文。渠道试发独立读取 `configuration.testTemplate`。
 
 隔离浏览器回归 `tests/messageNotificationBrowser/channelTemplates.mjs` 覆盖短信首次配置的两次保存、选项查询失败与重试，以及更换账号时清除旧默认选值。语音回归覆盖首次配置切换录音文件、窄屏保存，以及再次保存渠道后保留已单独修改的业务模板。
 
