@@ -331,10 +331,13 @@ test('channel directory and metadata endpoints preserve opaque type/provider IDs
 test('the saved SMS account supplies the exact approved template text and signature', async t => {
   const template = { templateCode: 'SMS_1', auditStatus: 'AUDIT_STATE_PASS', templateContent: '审核原文 ${message} ' }
   const sign = { signName: '签名', auditStatus: 'AUDIT_STATE_PASS' }
-  const get = t.mock.method(request, 'get', async url => ({ success: true, result: url.endsWith('/templates') ? [template] : [sign] }))
+  const post = t.mock.method(request, 'post', async url => ({ success: true, result: url.endsWith('/getSmsTemplates/_execute') ? [template] : [sign] }))
   const load = (code = 'SMS_1', signName = '签名') => api.getSmsTemplateContent('account/1', code, signName)
   assert.equal(await load(), template.templateContent)
-  assert.deepEqual(get.mock.calls.map(call => call.arguments[0]), ['/notifier/sms/aliyun/account%2F1/templates', '/notifier/sms/aliyun/account%2F1/signs'])
+  assert.deepEqual(post.mock.calls.map(call => call.arguments), [
+    ['/notifier/account%2F1/command/getSmsTemplates/_execute', {}, { hiddenError: true }],
+    ['/notifier/account%2F1/command/getSmsSigns/_execute', {}, { hiddenError: true }],
+  ])
   assert.equal(await load('SMS_OTHER'), undefined)
   assert.equal(await load('SMS_1', '其他签名'), undefined)
   sign.auditStatus = 'AUDIT_STATE_INIT'

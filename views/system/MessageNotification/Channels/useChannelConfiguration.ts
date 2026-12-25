@@ -2,7 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { notificationSecretMask, type NotifierConfigPayload } from '../shared'
 import type { InlineEditFieldDefinition, InlineEditGroup, InlineEditMessages } from '@jetlinks-web-core/components/InlineEditForm'
-import { channelConfigFields, type ChannelField } from './channelSchema'
+import { channelConfigFields, channelFieldRequired, type ChannelField } from './channelSchema'
 import type { ChannelDraftEntry, ChannelFieldChange } from './useChannelWorkspace'
 import type { ConfigurationPairsModel } from './useConfigurationPairs'
 import { propertyRules } from './configuration/channelMetadata'
@@ -135,7 +135,7 @@ export function useChannelConfiguration(props: ChannelConfigurationProps, change
     const savedSecret = secret && typeof saved === 'string' && !!saved.trim()
     const isSelect = ['boolean', 'enum'].includes(type)
     const pairs = pairKind.value === field.key
-    const editor = secret || (emailOptionsVisible.value && field.key === 'host') || pairs || ['array', 'object', 'date', 'time'].includes(type) ? 'custom'
+    const editor = secret || field.suggestions?.length || (emailOptionsVisible.value && field.key === 'host') || pairs || ['array', 'object', 'date', 'time'].includes(type) ? 'custom'
       : isSelect ? 'select' : ['int', 'long', 'float', 'double'].includes(type) ? 'number' : 'text'
     const pairDisplay = pairs && Array.isArray(saved) ? saved.map(row => `${row[pairKind.value === 'headers' ? 'key' : 'name']}: ${pairKind.value === 'headers' ? notificationSecretMask : row.value}`).join('\n') : undefined
     const trialSettings = readTestSettings(saved)
@@ -144,7 +144,8 @@ export function useChannelConfiguration(props: ChannelConfigurationProps, change
     const preservationError = blockedSecret ? `${label(fields.value.find(item => item.key === blockedSecret.path) || { key: blockedSecret.path })}: ${issue(blockedSecret.path)}` : undefined
     const testDisplay = field.key === 'testTemplate' ? testText(trialSettings.code || trialSettings.templateCode || trialSettings.wxTemplateId) : undefined
     return {
-      key: `config:${field.key}`, label: label(field), editor, required: field.required,
+      key: `config:${field.key}`, label: label(field), editor,
+      required: channelFieldRequired(field, props.entry.draft, props.entry.baseline),
       value: isSelect ? selectedValue(field) : value,
       initialValue: isSelect ? (() => { const index = rawSelectOptions(field).findIndex(option => option.value === saved); return index < 0 ? undefined : index })() : saved,
       displayValue: secret ? (savedSecret ? notificationSecretMask : formMessages.value.empty) : testDisplay || pairDisplay,

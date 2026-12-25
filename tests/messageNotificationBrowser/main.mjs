@@ -214,20 +214,22 @@ const queryRows = (rows, query) => rows.filter(row => (query.terms || []).every(
   return !term.column || term.termType !== 'eq' || (value && typeof value === 'object' && !Array.isArray(value) ? value.value : value) === term.value
 }))
 
+function smsOptions(configId, templates, draft) {
+  const account = draft ?? configs.find(config => config.id === decodeURIComponent(configId))
+  const rotated = account?.configuration.accessKeyId === 'fixture-key-rotated'
+  const template = rotated
+    ? { templateCode: 'SMS_ROTATED', templateName: '新账号通知', templateContent: '新账号通知 ${message}' }
+    : { templateCode: 'SMS_FIXTURE', templateName: '设备告警', templateContent: '设备 ${detail.targetName} 发生告警：${detail.alarmConfigName}' }
+  const item = templates ? template : { signName: rotated ? '新账号签名' : '测试签名' }
+  const auditStatus = failures.has('pendingSmsOptions') ? 'AUDIT_STATE_INIT' : 'AUDIT_STATE_PASS'
+  return { success: true, result: [{ ...item, auditStatus }] }
+}
+
 // Direct legacy remote-option hooks are isolated too; the fixture never reaches a real service.
 notificationRequest.get = async (path, params) => {
   record('remoteOption', path)
   const smsRoute = path.match(/^\/notifier\/sms\/aliyun\/([^/]+)\/(templates|signs)$/)
-  if (smsRoute) {
-    const account = configs.find(config => config.id === decodeURIComponent(smsRoute[1]))
-    const rotated = account?.configuration.accessKeyId === 'fixture-key-rotated'
-    const template = rotated
-      ? { templateCode: 'SMS_ROTATED', templateName: '新账号通知', templateContent: '新账号通知 ${message}' }
-      : { templateCode: 'SMS_FIXTURE', templateName: '设备告警', templateContent: '设备 ${detail.targetName} 发生告警：${detail.alarmConfigName}' }
-    const item = smsRoute[2] === 'templates' ? template : { signName: rotated ? '新账号签名' : '测试签名' }
-    const auditStatus = failures.has('pendingSmsOptions') ? 'AUDIT_STATE_INIT' : 'AUDIT_STATE_PASS'
-    return { success: true, result: [{ ...item, auditStatus }] }
-  }
+  if (smsRoute) return smsOptions(smsRoute[1], smsRoute[2] === 'templates')
   if (flags.has('workRecipients') && path.endsWith('/tags')) return { success: true, result: [
     { id: 'tag-duty', name: '值班员' },
     ...(flags.has('tagMapping') ? [{ id: 'tag-admin', name: '管理员' }, { id: 'tag-standby', name: '替班组' }, { id: 'tag-inspector', name: '巡检员' }] : []),
@@ -250,6 +252,11 @@ notificationRequest.get = async (path, params) => {
 for (const method of ['post', 'put', 'patch', 'remove']) {
   const request = notificationRequest[method]
   notificationRequest[method] = async (path, ...args) => {
+    const smsCommand = method === 'post' && path.match(/^\/notifier(?:\/([^/]+))?\/command\/(getSmsTemplates|getSmsSigns)\/_execute$/)
+    if (smsCommand) {
+      record('notifierCommand', path)
+      return smsOptions(smsCommand[1], smsCommand[2] === 'getSmsTemplates', smsCommand[1] ? undefined : args[0])
+    }
     if (templateSaveFailure && method === 'put' && /^\/notify\/channel\/.+\/_save-with-templates?$/.test(path)) {
       return request(path, ...args)
     }

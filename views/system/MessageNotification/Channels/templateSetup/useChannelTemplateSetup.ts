@@ -31,27 +31,13 @@ export function useChannelTemplateSetup(
   const current = computed(() => supportsTemplateSetup(channelId.value) ? entry.value : undefined)
   const configId = computed(() => current.value?.baseline?.id)
   const isSms = computed(() => channelId.value === smsChannel)
-  // 短信首次写入凭据后，继续完成同一份配置的模板和签名选择。
-  const pendingSmsSetupId = ref<string>()
-  const settingUp = computed(() => !!current.value?.isNew
-    || (isSms.value && !!configId.value && configId.value === pendingSmsSetupId.value))
-  const settingUpSms = computed(() => isSms.value && settingUp.value)
-  // 默认模板参数仅用于首次配置；企业微信的 AgentId 同时用于渠道试发和应用授权，已保存渠道仍提供编辑入口。
-  const showFields = computed(() => settingUp.value || channelId.value === wechatCorpChannel)
-  const sms = useSmsTemplateOptions(computed(() => settingUpSms.value ? current.value : undefined), canEdit)
+  const sms = useSmsTemplateOptions(computed(() => isSms.value ? current.value : undefined), canEdit)
+  const showFields = computed(() => !!current.value?.isNew || isSms.value || channelId.value === wechatCorpChannel)
   const values = computed(() => readTemplateSetup(channelId.value, current.value?.draft.configuration))
+  // 已有渠道可以单独轮换凭据。开始填写默认模板后，编号和签名须成对保存。
+  const optionalSmsDefaults = computed(() => isSms.value && !current.value?.isNew && !values.value.code && !values.value.signName)
   const fields = computed(() => showFields.value ? templateSetupFields(channelId.value, values.value) : [])
-  const issues = computed(() => {
-    const result = templateSetupIssues(channelId.value, values.value)
-    if (settingUpSms.value) {
-      for (const key of ['code', 'signName'] as const) {
-        if (sms.state.value[key] === 'ready' && values.value[key] && !sms.choices.value[key].some(option => option.value === values.value[key])) {
-          result[key] = 'messageNotification.channels.validation.invalidValue'
-        }
-      }
-    }
-    return result
-  })
+  const issues = computed(() => templateSetupIssues(channelId.value, values.value))
   const submittedId = ref<string>()
   const feedback = shallowRef<{ id: string; result: TemplateFillResult }>()
   const ready = computed(() => Boolean(configId.value && !dirty.value && !Object.keys(issues.value).length))
@@ -60,15 +46,16 @@ export function useChannelTemplateSetup(
 
   const model = computed(() => ({
     available: !!current.value,
-    fields: fields.value.map(field => ({ ...field, value: sms.credentialsPending.value ? '' : values.value[field.key],
+    fields: fields.value.map(field => ({ ...field, value: values.value[field.key],
+      optional: field.optional || optionalSmsDefaults.value,
       options: field.key === 'code' || field.key === 'signName' ? sms.choices.value[field.key] : field.options,
-      error: submittedId.value === current.value?.draft.id ? issues.value[field.key] : undefined })),
-    saveCredentialsFirst: sms.credentialsPending.value,
-    smsOptionsState: settingUpSms.value ? sms.state.value : undefined,
-    saveBlocked: settingUpSms.value && !sms.credentialsPending.value && !sms.ready.value,
+      error: !optionalSmsDefaults.value && submittedId.value === current.value?.draft.id ? issues.value[field.key] : undefined })),
+    canQuerySms: sms.canQuery.value,
+    smsOptionsState: isSms.value ? sms.state.value : undefined,
+    saveBlocked: isSms.value && sms.loading.value,
     disabled: !canEdit.value || context.blocked.value,
     generating: context.generating.value,
-    canFill: ready.value && canEdit.value && context.permitted.value && (!settingUpSms.value || sms.ready.value),
+    canFill: ready.value && canEdit.value && context.permitted.value,
     noPermission: ready.value && canEdit.value && !context.permitted.value,
     result: feedback.value && feedback.value.id === configId.value && !dirty.value ? feedback.value.result : undefined,
   }))
@@ -76,7 +63,6 @@ export function useChannelTemplateSetup(
   function change(key: string, value: unknown) {
     const configuration = current.value?.draft.configuration
     if (!configuration || model.value.disabled || typeof value !== 'string' || !fields.value.some(field => field.key === key)) return
-    if ((key === 'code' || key === 'signName') && !sms.choices.value[key].some(option => option.value === value)) return
     const storageKey = channelId.value === wechatCorpChannel ? messageTemplateDefaultsKey : channelTemplateDefaultsKey
     const defaults = { ...savedTemplateDefaults(configuration[storageKey]), [key]: key === 'agentId' ? value.trim() : value }
     // 录音文件和 TTS 模板使用不同的编号，切换类型后需填写对应编号。
@@ -86,14 +72,11 @@ export function useChannelTemplateSetup(
     workspace.changeField(storageKey, defaults)
   }
 
-  /** 首次配置校验并保存默认模板值，企业微信继续校验渠道 AgentId。 */
+  /** 校验并保存默认模板值，企业微信继续校验渠道 AgentId。 */
   function prepareForSave() {
     const { value: selected } = current
     if (!selected || !showFields.value) return true
-    if (sms.credentialsPending.value) {
-      submittedId.value = undefined
-      return true
-    }
+    if (optionalSmsDefaults.value) return true
     submittedId.value = selected.draft.id
     if (model.value.saveBlocked) return false
     // 工作通知 AgentId 由现有渠道校验标记，错误显示在原字段上。
@@ -112,12 +95,6 @@ export function useChannelTemplateSetup(
       })
     }
     return true
-  }
-
-  /** 仅成功保存的短信凭据进入首次模板选择，保存模板默认值后结束该流程。 */
-  function afterSmsSave(id: string, credentialsOnly: boolean) {
-    if (credentialsOnly) pendingSmsSetupId.value = id
-    else if (pendingSmsSetupId.value === id) pendingSmsSetupId.value = undefined
   }
 
   async function fill(expectedId?: string, canWrite = () => canEdit.value) {
@@ -157,7 +134,7 @@ export function useChannelTemplateSetup(
     }
   }
 
-  return { model, change, fill, prepareForSave, afterSmsSave, reloadSmsOptions: sms.reload }
+  return { model, change, fill, prepareForSave, reloadSmsOptions: sms.reload }
 }
 
 export type ChannelTemplateSetupModel = ReturnType<typeof useChannelTemplateSetup>['model']['value']

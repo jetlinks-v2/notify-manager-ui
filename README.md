@@ -113,6 +113,10 @@ pnpm exec vue-tsc --noEmit --pretty false -p jetlinks-web-core/tsconfig.json
 
 `baseMenu.json` 的「通知渠道」和「消息模板」叶子均启用 `notifyConfig` 数据权限：模板正文按关联渠道保护；「通知记录」不变。SaaS 固定「所在租户」，私有化固定「全部数据」，由[共用授权编辑器](../../jetlinks-web-core/src/components/MenuAssetPermissionEditor/README.md#消息渠道与消息模板的数据范围)校验。发布后按现有菜单同步流程更新这两个叶子的资产映射；不自动改写现有角色或模板。`node --test tests/messageNotificationContracts.test.mjs` 32 项通过，真实菜单同步与租户隔离待联调。
 
+## 复用通知渠道编辑与预览
+
+模块入口按通知类型和服务商 ID 注册 [ProviderConfig](views/system/MessageNotification/ProviderConfig.vue)。服务商名称取自通知目录的 `labelKey`，配置字段、模板字段和短信审核提示复用通知中心的语言包。只对已注册的类型与服务商组合应用这些文案。阿里云短信和 SMTP 邮箱沿用 `ChannelConfiguration` 的凭据分组、密码输入和推荐项，地域、主机也可手填。`TemplatePreview` 只接收预览所需的发件人和模板，短信正文为变量示例，实际内容由服务商审核的模板决定。调用页提供业务字段并负责保存。业务页可传入查询回调，使用自己的权限获取签名和模板。预览不试发，不要求通知中心菜单权限。
+
 ## 消息渠道图文说明与常驻编辑
 
 企业微信渠道 `weixin:corpMessage` 的右侧说明按 `CorpID`、`Secret`、`AgentId` 排列。`Channels/configuration/channelHelpGuides.ts` 提供 AgentId 获取路径和企业微信自建应用截图。聚焦 `Channels/templateSetup/ChannelTemplateSetup.vue` 的 AgentId 输入框时，桌面滚动到对应章节，窄屏高亮该章节。渠道载荷保留已有扩展配置和未修改的已知密钥。AgentId 的填写和保存参见 [企业微信消息模板自动生成](#企业微信消息模板自动生成)。
@@ -197,13 +201,13 @@ AgentId 说明验证（2026-11-19）：模块目录执行 `node --test tests/mes
 
 ### 渠道首次配置与编辑
 
-`Channels/index.vue` 的群机器人弹窗和页面内表单共用 `Channels/templateSetup/useChannelTemplateSetup.ts`。默认模板参数仅在首次配置期间展示和校验，`Channels/configuration/channelHelp.ts` 同步显示短信和语音的模板填写说明。编辑已保存的渠道可直接保存渠道参数，业务模板可在「消息模板」中编辑。企业微信和钉钉的 AgentId 作为渠道应用参数继续提供。
+`Channels/index.vue` 的群机器人弹窗和页面内表单共用 `Channels/templateSetup/useChannelTemplateSetup.ts`。默认模板参数在首次配置时展示和校验，短信更换凭据时也可重新选择，`Channels/configuration/channelHelp.ts` 同步显示短信和语音的模板填写说明。编辑已保存的渠道可直接保存渠道参数，业务模板可在「消息模板」中编辑。企业微信和钉钉的 AgentId 作为渠道应用参数继续提供。
 
 Telegram 同样仅在新增配置时填写 Chat ID 和可选话题 ID，编辑已有配置时隐藏这些默认模板字段，保存渠道信息时保留原值且不再校验隐藏字段。共享 `ChannelTemplateSetup.vue` 在「消息模板默认配置」标题右侧提供问号提示，说明默认值用于初始化业务模板、不会覆盖已有模板，以及后续到「消息模板」修改的入口；提示同步维护中英日文案。
 
 Telegram 首次配置与编辑调整已在 9201 核对：编辑弹窗隐藏默认模板区，新建弹窗正常显示字段及问号提示，查看后取消表单。模块目录执行 `node --test --test-name-pattern='Telegram|all channel SFCs' tests/messageNotificationChannels.test.mjs`，4 项定向回归通过，覆盖新建必填校验、编辑保留已有默认值、历史配置缺少默认值时仍可编辑及组件编译；模块定向生产构建、中英日 833 个消息通知文案键一致性、脚本语法及差异空白检查通过。模块无独立 lint 脚本；全量类型检查仍报告 172 项既有诊断，本次修改的两个模板配置文件无诊断，复验命令沿用上文。
 
-本地 9201 已核对钉钉群机器人新建和编辑弹窗。模块目录运行 `node --test tests/messageNotification*.test.mjs`，440 项通过。`tests/messageNotificationBrowser/` 的 `channelTemplates.mjs`、`channelHelp.mjs` 和 `TRIAL_SETTINGS_ONLY=1` 的 `trials.mjs` 覆盖首次填写、编辑保存、双步短信配置、图文说明及试发，保存和试发使用隔离数据。模块生产构建、定向样式、脚本语法和差异空白检查通过。模块无独立 lint 脚本。按下述命令复跑类型检查，仍报告与改动前一致的 198 项诊断。
+本地 9201 已核对钉钉群机器人新建和编辑弹窗。模块目录运行 `node --test tests/messageNotification*.test.mjs`，440 项通过。`tests/messageNotificationBrowser/` 的 `channelTemplates.mjs`、`channelHelp.mjs` 和 `TRIAL_SETTINGS_ONLY=1` 的 `trials.mjs` 覆盖首次填写、编辑保存、短信配置、图文说明及试发，保存和试发使用隔离数据。模块生产构建、定向样式、脚本语法和差异空白检查通过。模块无独立 lint 脚本。按下述命令复跑类型检查，仍报告与改动前一致的 198 项诊断。
 
 ### 编辑保存同步绑定名称
 
@@ -216,15 +220,11 @@ Telegram 首次配置与编辑调整已在 9201 核对：编辑弹窗隐藏默�
 运行时的阿里云语音和短信渠道共用 `views/system/MessageNotification/Channels/templateSetup/`。保存时，具备模板管理权限的账号会为每个缺少该渠道绑定的消息类型创建一份模板。重复保存或手动「补齐消息模板」只处理缺失项。每份模板绑定当前渠道配置，收件号码沿用现有订阅关系，内容可在「消息模板」中逐业务修改。
 
 - **语音**选择文本转语音并填写阿里云模板编号，或选择语音通知并填写录音文件 ID。文本转语音使用各业务的默认正文，自动提取变量。播放次数沿用业务默认值。
-- **短信**首次配置时先点「保存凭据」，在当前创建流程选择该账号已审核通过的短信模板和签名，再点「保存」。生成的业务模板使用所选模板的审核原文。编辑已保存渠道时使用普通保存。后续可在「消息模板」管理各业务的短信模板和签名。
+- **短信**　填写地域 ID 和密钥后点击「获取签名和模板」，选择或手填已审核的签名和模板编号，一次保存配置与默认选值。凭据未变时按配置 ID 查询，旧账号缺少地域 ID 也可单独纠正签名和编号，无需重填密钥。查询失败可重试或手填。保存后按已审核的内容补齐缺少的业务模板，不覆盖已有模板。新建或更换凭据必须填写地域 ID。换凭据时清空旧选值，可单独保存凭据。若填写模板，签名和编号须成对提交。
 
-`views/system/MessageNotification/Channels/templateSetup/ChannelTemplateSetup.vue` 在短信模板或签名查询成功但没有候选项时，允许展开对应的空下拉框。表单中的查询警告和「重新加载」用于查询失败。保存模板默认值需选齐已审核的模板和签名。
+`Channels/templateSetup/useSmsTemplateOptions.ts` 通过 `POST /notifier/command/{commandId}/_execute` 以本次连接参数查询，已保存且凭据未变时使用 `POST /notifier/{id}/command/{commandId}/_execute`。两者沿用 `notifier:save`。消息模板编辑页沿用原 GET 查询与 `notifier:query`。签名和模板编号存入 `configuration.messageTemplateDefaults`。生成缺失的业务模板前，按已保存配置核对审核原文，试发仍读取 `configuration.testTemplate`。
 
-`tests/messageNotificationBrowser/channelTemplates.mjs` 使用隔离数据验证两项为空时均可展开，以及查询失败后重试。147 项相关测试、定向样式检查和模块构建通过。工作区未配置独立 lint 脚本。从 `runtime-ui/` 执行 `./node_modules/.bin/vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json` 仍报告 196 条既有诊断，改动前后逐项一致。
-
-`Channels/templateSetup/useSmsTemplateOptions.ts` 通过 `api/notice/messageNotification.ts` 按首次配置所用的通知配置 ID 独立加载 `/notifier/sms/aliyun/{configId}/templates` 和 `/notifier/sms/aliyun/{configId}/signs`。任一列表查询成功后，对应下拉框即可展开。查询失败按模板或签名提示，并提供「重新加载」。首次保存默认配置需要两组已审核的选项，已选择的值在重试查询时保留。渠道默认值保存在 `configuration.messageTemplateDefaults`。更换凭据时，`Channels/channelSchema.ts` 在保存请求里清除原账号的选值。`Channels/templateSetup/fillMessageTemplates.ts` 创建第一份缺失的短信模板前，会重新核对模板、签名及审核原文。渠道试发独立读取 `configuration.testTemplate`。
-
-隔离浏览器回归 `tests/messageNotificationBrowser/channelTemplates.mjs` 覆盖短信首次配置的两次保存、选项查询失败与重试，以及更换账号时清除旧默认选值。语音回归覆盖首次配置切换录音文件、窄屏保存，以及再次保存渠道后保留已单独修改的业务模板。
+隔离浏览器回归 `tests/messageNotificationBrowser/channelTemplates.mjs` 覆盖短信首次配置的一次保存、选项查询失败与重试，以及更换账号时清除旧默认选值。语音回归覆盖首次配置切换录音文件、窄屏保存，以及再次保存渠道后保留已单独修改的业务模板。
 
 本地 9201 已核对签名暂无可用项时仍可展开并查看已审核的短信模板。隔离浏览器验证单项查询失败、签名审核未通过、重试保留选择和两项齐全后保存。通知测试 429 项、模块构建、定向样式检查和三语文案键校验通过。类型检查的 197 条诊断与改动前逐项一致。
 

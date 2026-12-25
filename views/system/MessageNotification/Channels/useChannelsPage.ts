@@ -20,7 +20,7 @@ import { channelHelp, channelHelpSection } from './configuration/channelHelp'
 import { classifyNotificationFailure, notificationFailureMessage } from '../../../../api/notice/messageNotificationState'
 import { useChannelConfigurations } from './configuration/useChannelConfigurations'
 import { ChannelDeletionError } from './configuration/deleteChannelConfiguration'
-import { dingTalkWorkChannel, smsChannel } from './templateSetup/templateDefaults'
+import { dingTalkWorkChannel } from './templateSetup/templateDefaults'
 import { useChannelTemplateSetup } from './templateSetup/useChannelTemplateSetup'
 import { wechatCorpChannel } from './wechat/templateDefaults'
 import { useWorkRecipients } from './members/useWorkRecipients'
@@ -248,12 +248,10 @@ export function useChannelsPage() {
     const savedChannel = channelId.value
     const configId = entry.value?.draft.id?.trim()
     const created = !!entry.value?.isNew
-    const credentialsOnly = templateSetup.model.value.saveCredentialsFirst
     if (!templateSetup.prepareForSave()) return
     if (!await workspace.save()) return
     onlyMessage(t('messageNotification.channels.saveSuccess'), 'success')
-    if (configId && savedChannel === smsChannel) templateSetup.afterSmsSave(configId, credentialsOnly)
-    if (configId && !credentialsOnly) await fillSavedTemplates(savedChannel, configId, created)
+    if (configId) await fillSavedTemplates(savedChannel, configId, created)
   }
   async function fillSavedTemplates(savedChannel: string, id: string, created: boolean) {
     if (channelId.value !== savedChannel || selectedConfigId.value !== id) return

@@ -13,6 +13,11 @@ const browser = await chromium.launch({ channel: process.env.SMOKE_CHROMIUM_CHAN
 const problems = []
 await mkdir(output, { recursive: true })
 
+async function selectSmsRegion(page) {
+  await channelField(page, await t(page, 'messageNotification.channels.fields.regionId')).getByRole('combobox').click()
+  await page.getByText('华东1（杭州）', { exact: true }).click()
+}
+
 const setup = scope => scope.getByRole('region', { name: '消息模板默认配置', exact: true })
 const feedback = scope => scope.getByRole('region', { name: '消息模板', exact: true })
 const text = (scope, name) => scope.getByRole('textbox', { name, exact: true })
@@ -112,20 +117,14 @@ try {
   for (const [key, value] of [['accessKeyId', 'fixture-key'], ['secret', 'fixture-secret']]) {
     await channelField(emptySms, await t(emptySms, `messageNotification.channels.fields.${key}`)).locator('input').fill(value)
   }
-  await editButton(emptySms, '保存凭据').click()
-  await emptySms.waitForFunction(() => window.__notificationSmoke.calls.filter(([method]) => method === 'remoteOption').length === 2)
-  await emptyForm.locator('.ant-select-loading').first().waitFor({ state: 'hidden' })
-  assert.equal(await emptyForm.locator('.ant-alert').count(), 0)
-  const emptyDropdown = emptySms.locator('.ant-select-dropdown:visible')
-  for (const label of ['短信模板编号', '短信签名']) {
-    const select = channelField(emptySms, label).getByRole('combobox')
-    await select.click()
-    await emptyDropdown.waitFor()
-    assert.equal(await emptyDropdown.locator('.ant-select-item-option').count(), 0)
-    await select.press('Escape')
-    await emptyDropdown.waitFor({ state: 'hidden' })
-  }
-  assert.equal(await editButton(emptySms.locator('.notification-channels__footer'), '保存').isDisabled(), true)
+  await selectSmsRegion(emptySms)
+  await editButton(emptySms, '获取签名和模板').click()
+  await emptySms.waitForFunction(() => window.__notificationSmoke.calls.filter(([method]) => method === 'notifierCommand').length === 2)
+  await emptyForm.locator('.ant-alert').first().waitFor()
+  assert.equal((await snapshot(emptySms)).configs.length, 0)
+  await channelField(emptySms, '短信模板编号').getByRole('combobox').fill('SMS_MANUAL')
+  await channelField(emptySms, '短信签名').getByRole('combobox').fill('手填签名')
+  assert.equal(await editButton(emptySms.locator('.notification-channels__footer'), '保存').isDisabled(), false)
   await emptySms.close()
 
   const email = await open('email:embedded')
@@ -148,7 +147,7 @@ try {
   await email.close()
 
   for (const [type, provider] of [['voice', 'aliyun'], ['sms', 'aliyunSms']]) {
-    const page = await open(`${type}:${provider}`, type === 'voice' ? 390 : 1440, type === 'sms' ? 'fail=remoteOption' : '')
+    const page = await open(`${type}:${provider}`, type === 'voice' ? 390 : 1440, type === 'sms' ? 'fail=notifierCommand' : '')
     const form = setup(page)
     const guide = page.locator(`.channel-help [data-help-section="${type}Template"]`)
     await guide.waitFor()
@@ -169,19 +168,22 @@ try {
     } else {
       const code = channelField(page, '短信模板编号').getByRole('combobox')
       const sign = channelField(page, '短信签名').getByRole('combobox')
-      assert.equal(await code.isDisabled(), true)
-      assert.equal(await sign.isDisabled(), true)
-      assert.equal((await snapshot(page)).calls.some(([method]) => method === 'remoteOption'), false)
-      await editButton(page, '保存凭据').click()
+      assert.equal(await code.isDisabled(), false)
+      assert.equal(await sign.isDisabled(), false)
+      assert.equal((await snapshot(page)).calls.some(([method]) => method === 'notifierCommand'), false)
+      await selectSmsRegion(page)
+      await editButton(page, '获取签名和模板').click()
       await form.getByText(/短信模板查询失败/).waitFor()
-      assert.equal(await code.isDisabled(), true)
+      assert.equal(await code.isDisabled(), false)
       await channelField(page, '短信签名').locator('.ant-select:not(.ant-select-disabled)').waitFor()
       await editButton(form, await t(page, 'messageNotification.common.retry')).click()
       await form.getByText(/短信模板查询失败/).waitFor({ state: 'hidden' })
       const saved = await snapshot(page)
-      assert.equal(saved.configs.length, 1)
-      const path = `/notifier/sms/aliyun/${saved.configs[0].id}/`
-      for (const route of ['templates', 'signs']) assert.ok(saved.calls.some(([method, url]) => method === 'remoteOption' && url === path + route))
+      assert.equal(saved.configs.length, 0)
+      const path = '/notifier/command/'
+      for (const command of ['getSmsTemplates', 'getSmsSigns']) {
+        assert.ok(saved.calls.some(([method, url]) => method === 'notifierCommand' && url === `${path}${command}/_execute`))
+      }
       assert.equal(saved.calls.some(([method]) => method === 'saveBusinessTemplate' || method === 'saveBusinessTemplates'), false)
       await code.click()
       await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '设备告警 (SMS_FIXTURE)' }).click()
@@ -189,13 +191,25 @@ try {
       await form.getByText(await t(page, 'messageNotification.channels.validation.required'), { exact: true }).waitFor()
       await sign.click()
       await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '测试签名' }).click()
+      await code.fill('SMS_TYPO')
+      await saveChannelDraft(page)
+      await feedback(page).getByText(await t(page, 'messageNotification.channels.templateSetup.loadFailure'), { exact: true }).waitFor()
+      const account = (await snapshot(page)).configs[0]
+      assert.equal(account.configuration.messageTemplateDefaults.code, 'SMS_TYPO')
+      await editButton(page, '获取签名和模板').click()
+      await code.click()
+      await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '设备告警 (SMS_FIXTURE)' }).click()
+      assert.ok((await snapshot(page)).calls.some(([method, url]) =>
+        method === 'notifierCommand' && url === `/notifier/${account.id}/command/getSmsTemplates/_execute`))
     }
     await saveChannelDraft(page)
     await summary(page, 4, 0)
-    await form.waitFor({ state: 'hidden' })
-    await guide.waitFor({ state: 'hidden' })
-    const editingDescription = await t(page, `messageNotification.channels.guidance.${type}.steps.1.description`)
-    await page.locator('.notification-channels__heading').getByText(editingDescription, { exact: true }).waitFor()
+    if (type === 'voice') {
+      await form.waitFor({ state: 'hidden' })
+      await guide.waitFor({ state: 'hidden' })
+      const editingDescription = await t(page, `messageNotification.channels.guidance.${type}.steps.1.description`)
+      await page.locator('.notification-channels__heading').getByText(editingDescription, { exact: true }).waitFor()
+    }
     const { config, generated } = await savedTemplates(page, type, provider)
     const defaults = type === 'sms' ? { code: 'SMS_FIXTURE', signName: '测试签名' } : { templateType: 'voice', templateCode: 'fixture.wav' }
     assert.deepEqual(config.configuration.messageTemplateDefaults, defaults)
@@ -244,7 +258,7 @@ try {
       }, config.id)
       const keyField = channelField(page, await t(page, 'messageNotification.channels.fields.accessKeyId'))
       await keyField.locator('input').waitFor()
-      await form.waitFor({ state: 'hidden' })
+      await form.waitFor()
       await keyField.locator('input').fill('')
       await saveChannelDraft(page)
       await keyField.getByText(await t(page, 'messageNotification.channels.validation.required'), { exact: true }).waitFor()
@@ -253,7 +267,7 @@ try {
       const before = (await snapshot(page)).calls.length
       await saveChannelDraft(page)
       await page.locator('.notification-channels__footer .ant-btn-primary:disabled:not(.ant-btn-loading)').waitFor()
-      await form.waitFor({ state: 'hidden' })
+      await form.waitFor()
       const saved = await snapshot(page)
       assert.equal(saved.configs.length, 1)
       assert.equal(saved.configs[0].id, config.id)
@@ -261,7 +275,7 @@ try {
       assert.equal(saved.configs[0].configuration.messageTemplateDefaults?.code, undefined)
       assert.equal(saved.configs[0].configuration.messageTemplateDefaults?.signName, undefined)
       assert.deepEqual(saved.templates.filter(item => item.configId === config.id), generated)
-      assert.deepEqual(saved.calls.slice(before).filter(([method]) => ['remoteOption', 'saveBusinessTemplate', 'saveBusinessTemplates'].includes(method)), [])
+      assert.deepEqual(saved.calls.slice(before).filter(([method]) => ['remoteOption', 'notifierCommand', 'saveBusinessTemplate', 'saveBusinessTemplates'].includes(method)), [])
     }
     await page.close()
   }

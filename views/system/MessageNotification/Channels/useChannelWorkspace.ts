@@ -6,7 +6,7 @@ import {
   publishNotificationConfigurationChange, resolveNotificationChannel, selectNotificationConfig, withNotificationChannel,
   type NotificationFailureKind, type NotificationLoadState, type NotificationNavigation, type NotifierConfig, type NotifierConfigPayload, type NotificationChannel,
 } from '../shared'
-import { channelConfigPayload, createChannelConfigDraft, validateChannelDraft, type ChannelValidationIssue } from './channelSchema'
+import { channelConfigPayload, createChannelConfigDraft, smsCredentialFields, validateChannelDraft, type ChannelValidationIssue } from './channelSchema'
 import { channelDefaults, type ChannelDefinition } from './configuration/channelMetadata'
 import { initialEmailConfiguration } from './configuration/emailSettings'
 import { deleteChannelConfiguration } from './configuration/deleteChannelConfiguration'
@@ -221,7 +221,21 @@ export function useChannelWorkspace(options: ChannelWorkspaceOptions) {
   function changeField(key: string, value: unknown, topLevel = false) {
     if (!canEdit.value || busy.value || options.blocked?.value || !entry.value) return
     if (topLevel && (key === 'name' || (key === 'id' && entry.value.isNew))) entry.value.draft[key] = String(value ?? '')
-    else if (!topLevel) entry.value.draft.configuration[key] = value
+    else if (!topLevel) {
+      const { draft } = entry.value
+      const config = draft.configuration
+      // 签名和模板属于当前账号。换凭据时清掉旧选值，之后新选的值随本次保存提交。
+      if (draft.type === 'sms' && draft.provider === 'aliyunSms' && smsCredentialFields.some(field => field.key === key) && config[key] !== value) {
+        const defaults = config.messageTemplateDefaults
+        if (defaults && typeof defaults === 'object' && !Array.isArray(defaults)) {
+          const next = { ...defaults } as Record<string, unknown>
+          delete next.code
+          delete next.signName
+          config.messageTemplateDefaults = next
+        }
+      }
+      config[key] = value
+    }
     entry.value.issues = entry.value.issues.filter(issue => issue.path !== key)
     if (entry.value.fieldFailures) delete entry.value.fieldFailures[key]
   }

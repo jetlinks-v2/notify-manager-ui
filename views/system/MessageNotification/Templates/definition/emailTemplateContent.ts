@@ -9,7 +9,7 @@ export function toEmailBodyHtml(value: string): string {
 }
 
 /** 仅转义文本，供旧模板与无 DOM 环境安全降级使用。 */
-function escapeEmailText(value: string): string {
+export function escapeEmailText(value: string): string {
   return value.replace(/[&<>"']/g, character => htmlEntities[character]).replace(/\r\n?|\n/g, '<br>')
 }
 

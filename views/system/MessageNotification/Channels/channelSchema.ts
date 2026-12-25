@@ -10,9 +10,17 @@ export interface ChannelField {
   required?: boolean
   property?: NotificationConfigProperty
   options?: NotificationConfigProperty['valueType']['elements']
+  suggestions?: { value: string; label: string }[]
   group?: string
   defaultValue?: unknown
 }
+
+const smsChannel = 'sms:aliyunSms'
+export const smsCredentialFields: ChannelField[] = [
+  { key: 'regionId', options: aliyunRegionElements, required: true },
+  { key: 'accessKeyId', required: true },
+  { key: 'secret', kind: 'secret', required: true },
+]
 
 /** Field IDs follow provider metadata; SMTP options stay in properties rather than a synthetic secure flag. */
 export const channelConfigFields: Record<string, ChannelField[]> = {
@@ -21,7 +29,7 @@ export const channelConfigFields: Record<string, ChannelField[]> = {
   'dingTalk:dingTalkRobotWebHook': [{ key: 'url', kind: 'secret', required: true }, { key: 'secret', kind: 'secret' }],
   'weixin:corpMessage': [{ key: 'corpId', required: true }, { key: 'corpSecret', kind: 'secret', required: true }],
   'voice:aliyun': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
-  'sms:aliyunSms': [{ key: 'regionId', options: aliyunRegionElements }, { key: 'accessKeyId', required: true }, { key: 'secret', kind: 'secret', required: true }],
+  [smsChannel]: smsCredentialFields,
   'webhook:http': [{ key: 'url', kind: 'url', required: true }],
   'telegram:bot': [{ key: 'botToken', kind: 'secret', required: true }],
 }
@@ -71,8 +79,17 @@ function effectiveHeaderValue(key: string, value: unknown, baseline?: NotifierCo
 
 /** 短信选项属于已保存的账号。密钥输入留空表示沿用该配置的原密钥。 */
 export function smsCredentialsChanged(draft: NotificationObject, saved?: NotificationObject): boolean {
-  return !saved || draft.regionId !== saved.regionId || draft.accessKeyId !== saved.accessKeyId
-    || Boolean(draft.secret && draft.secret !== saved.secret)
+  return !saved || smsCredentialFields.some(({ key, kind }) =>
+    (kind !== 'secret' || !!draft[key]) && draft[key] !== saved[key])
+}
+
+/** 旧短信账号可按 ID 纠正模板。新建、清空地域或换凭据时仍须提供地域。 */
+export function channelFieldRequired(field: ChannelField, draft: NotifierConfigPayload, baseline?: NotifierConfig) {
+  if (field.key === 'regionId' && `${draft.type}:${draft.provider}` === smsChannel
+    && baseline?.id && !hasValue(baseline.configuration.regionId)) {
+    return smsCredentialsChanged(draft.configuration, baseline.configuration)
+  }
+  return field.required
 }
 
 /** 校验与提交共用地址去空白规则，仅处理副本，保留输入草稿和非地址凭据。 */
@@ -100,7 +117,7 @@ export function validateChannelDraft(draft: NotifierConfigPayload, baseline?: No
       continue
     }
     const value = draft.configuration[field.key]
-    if (field.required && !hasValue(value) && !(field.kind === 'secret' && hasValue(baseline?.configuration?.[field.key]))) {
+    if (channelFieldRequired(field, draft, baseline) && !hasValue(value) && !(field.kind === 'secret' && hasValue(baseline?.configuration?.[field.key]))) {
       issues.push({ path: field.key, key: 'required' })
     }
     if (field.key === 'port' && field.kind === 'number' && hasValue(value) && (!Number.isInteger(value) || Number(value) < 1 || Number(value) > 65535)) {
@@ -142,15 +159,6 @@ export function validateChannelDraft(draft: NotifierConfigPayload, baseline?: No
 /** A safe payload is derived only after validation; extension settings are preserved by the shared mapper. */
 export function channelConfigPayload(draft: NotifierConfigPayload, baseline?: NotifierConfig, definition?: ChannelDefinition, clearFields: readonly string[] = []): NotifierConfigPayload {
   const payload = buildNotificationConfigPayload({ ...draft, id: draft.id?.trim(), name: draft.name.trim() }, baseline, definition?.secretFields, secretPolicy(draft, definition, clearFields))
-  if (draft.type === 'sms' && draft.provider === 'aliyunSms' && smsCredentialsChanged(draft.configuration, baseline?.configuration)) {
-    // 只清理写入副本。校验或写入失败后，用户改回原凭据仍可沿用草稿中的选值。
-    const defaults = payload.configuration.messageTemplateDefaults
-    if (defaults && typeof defaults === 'object' && !Array.isArray(defaults)) {
-      const choices = defaults as NotificationObject
-      delete choices.code
-      delete choices.signName
-    }
-  }
   const headers = draft.configuration.headers
   if (draft.type === 'webhook' && draft.provider === 'http' && Array.isArray(headers)) {
     payload.configuration.headers = headers.map(row => {
