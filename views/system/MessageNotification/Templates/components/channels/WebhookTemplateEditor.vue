@@ -24,11 +24,28 @@ const { t, fieldValue, changeField } = props.editor
 const { modeField, bodyField, contextAsBody, body, changeBody } = useWebhookTemplateEditorVisual(props.editor)
 </script>
 
-<style scoped>
-.webhook-editor { min-width: 0; }
-.webhook-editor :deep(.ant-form-item) { margin-bottom: var(--space-4); }
-.webhook-editor :deep(.ant-form-item-label > label) { color: var(--jet-theme-text-secondary); }
-.webhook-editor__body { font-family: var(--font-family-mono, monospace); line-height: 1.75; tab-size: 2; }
-.webhook-editor__hint { margin: var(--space-1) 0 0; color: var(--text-color-secondary); line-height: 1.6; }
-.webhook-editor__context { background: var(--bg-sunken); border-color: var(--line); }
+<style scoped lang="less">
+.webhook-editor {
+  min-width: 0;
+}
+.webhook-editor :deep(.ant-form-item) {
+  margin-bottom: var(--space-4);
+}
+.webhook-editor :deep(.ant-form-item-label > label) {
+  color: var(--text-color-secondary);
+}
+.webhook-editor__body {
+  font-family: var(--font-mono);
+  line-height: 1.75;
+  tab-size: 2;
+}
+.webhook-editor__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-color-secondary);
+  line-height: 1.6;
+}
+.webhook-editor__context {
+  background: var(--bg-sunken);
+  border-color: var(--line);
+}
 </style>

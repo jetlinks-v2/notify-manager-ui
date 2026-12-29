@@ -24,9 +24,18 @@ const count = computed(() => Array.from(props.editor.valueAtPath(['text'])).leng
 const textLimitError = computed(() => count.value > telegramTextLimit ? props.editor.t('messageNotification.templates.telegramTextLimit') : undefined)
 </script>
 
-<style scoped>
-.telegram-editor { min-width: 0; }
-.telegram-editor__hint { margin: var(--space-1) 0 0; color: var(--text-color-secondary); }
-.telegram-editor__hint--invalid { color: var(--danger); }
-.telegram-editor :deep(.ant-form-item-has-error .template-variable-input) { border-color: var(--jet-theme-error); }
+<style scoped lang="less">
+.telegram-editor {
+  min-width: 0;
+}
+.telegram-editor__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-color-secondary);
+}
+.telegram-editor__hint--invalid {
+  color: var(--danger);
+}
+.telegram-editor :deep(.ant-form-item-has-error .template-variable-input) {
+  border-color: var(--danger);
+}
 </style>

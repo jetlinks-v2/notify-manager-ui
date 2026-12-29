@@ -13,7 +13,9 @@
           <strong class="notification-page__title">{{ t('messageNotification.channels.navigation') }}</strong>
           <a-input v-model:value="channelSearch" allow-clear :placeholder="t('messageNotification.channels.search')" :aria-label="t('messageNotification.channels.search')"><template #prefix><AIcon type="SearchOutlined" aria-hidden="true" /></template></a-input>
           <div class="notification-page__body">
-            <a-spin v-if="directoryState === 'loading'" />
+            <div v-if="directoryState === 'loading' || directoryState === 'idle'" class="notification-channels__tree-skeleton" aria-hidden="true">
+              <a-skeleton v-for="row in 7" :key="row" active :paragraph="false" :title="{ width: row % 2 ? '78%' : '62%' }" />
+            </div>
             <AutoTree v-else-if="filteredChannelTree.length" v-model:expanded-keys="openChannelKeys" class="notification-channels__tree" block-node :show-line="{ showLeafIcon: false }" :tree-data="filteredChannelTree" :selected-keys="[channelId]" :disabled="operationBusy" @select="selectChannel">
               <template #title="node">
                 <span class="notification-channels__node" :title="node.title">
@@ -35,8 +37,16 @@
       </template>
       <template #right>
         <section class="notification-page__workspace notification-channels__panel" :aria-label="channel ? channelTitle(channel) : t('messageNotification.channels.title')">
-          <div v-if="directoryState === 'loading' || directoryState === 'idle'" class="notification-page__feedback" role="status"><a-spin :tip="t('messageNotification.common.loading')" /></div>
-          <CloudEmpty v-else-if="['unavailable', 'forbidden', 'error', 'empty'].includes(directoryState)" class="notification-page__feedback" :description="t(directoryState === 'empty' ? 'messageNotification.channels.noChannels' : `messageNotification.state.${directoryState}`)"><a-button v-if="canQuery" @click="catalog.reload()">{{ t('messageNotification.common.retry') }}</a-button></CloudEmpty>
+          <div v-if="directoryState === 'loading' || directoryState === 'idle'" class="notification-page__body notification-channels__loading" role="status" aria-live="polite">
+            <a-skeleton active :paragraph="{ rows: 8 }" />
+            <a-skeleton active :paragraph="{ rows: 5 }" />
+          </div>
+          <a-result v-else-if="['unavailable', 'forbidden', 'error'].includes(directoryState)" class="notification-page__body"
+            :status="directoryState === 'error' ? 'error' : directoryState === 'forbidden' ? '403' : 'info'"
+            :title="t(`messageNotification.state.${directoryState}`)">
+            <template #extra><a-button :disabled="!canQuery" @click="catalog.reload()">{{ t('messageNotification.common.retry') }}</a-button></template>
+          </a-result>
+          <CloudEmpty v-else-if="directoryState === 'empty'" class="notification-page__feedback" :description="t('messageNotification.channels.noChannels')" />
           <template v-else>
             <header v-if="channel" class="notification-channels__heading">
               <img v-if="channelIcon(channel.type)" class="notification-channels__heading-icon" :src="channelIcon(channel.type)" alt="" />
@@ -50,9 +60,18 @@
                 <j-permission-button v-else :has-permission="[notificationPermissions.channels.action]" :disabled="!canTrial || operationBusy" @click="showSend"><template #icon><SendOutlined aria-hidden="true" /></template>{{ t('messageNotification.channels.test') }}</j-permission-button>
               </div>
             </header>
-            <div v-if="state === 'loading' || (!multipleConfigurations && detailState === 'loading')" class="notification-page__feedback" role="status"><a-spin :tip="t('messageNotification.common.loading')" /></div>
-            <CloudEmpty v-else-if="['unavailable', 'forbidden', 'error'].includes(state)" class="notification-page__feedback" :description="t(`messageNotification.state.${state}`)"><a-button v-if="canQuery && channel" @click="refresh">{{ t('messageNotification.common.retry') }}</a-button></CloudEmpty>
-            <CloudEmpty v-else-if="!multipleConfigurations && ['unavailable', 'forbidden', 'error'].includes(detailState)" class="notification-page__feedback" :description="t(`messageNotification.state.${detailState}`)"><a-button v-if="canQuery && selectedConfigId" @click="workspace.selectConfig(selectedConfigId)">{{ t('messageNotification.common.retry') }}</a-button></CloudEmpty>
+            <div v-if="state === 'idle' || state === 'loading' || (!multipleConfigurations && detailState === 'loading')" class="notification-page__body notification-channels__loading" role="status" aria-live="polite">
+              <a-skeleton active :paragraph="{ rows: 10 }" />
+              <a-skeleton active :paragraph="{ rows: 6 }" />
+            </div>
+            <a-result v-else-if="['unavailable', 'forbidden', 'error'].includes(state)" class="notification-page__body"
+              :status="state === 'error' ? 'error' : state === 'forbidden' ? '403' : 'info'" :title="t(`messageNotification.state.${state}`)">
+              <template #extra><a-button :disabled="!canQuery || !channel" @click="refresh">{{ t('messageNotification.common.retry') }}</a-button></template>
+            </a-result>
+            <a-result v-else-if="!multipleConfigurations && ['unavailable', 'forbidden', 'error'].includes(detailState)" class="notification-page__body"
+              :status="detailState === 'error' ? 'error' : detailState === 'forbidden' ? '403' : 'info'" :title="t(`messageNotification.state.${detailState}`)">
+              <template #extra><a-button :disabled="!canQuery || !selectedConfigId" @click="workspace.selectConfig(selectedConfigId)">{{ t('messageNotification.common.retry') }}</a-button></template>
+            </a-result>
             <template v-else-if="multipleConfigurations || entry">
               <div class="notification-page__body notification-channels__body">
                 <a-alert v-if="entry?.refreshFailure" type="warning" show-icon :message="t('messageNotification.channels.savedRefreshFailed')" class="notification-channels__alert"><template #action><a-button :disabled="operationBusy" @click="workspace.refreshSaved()">{{ t('messageNotification.common.retry') }}</a-button></template></a-alert>
@@ -72,13 +91,9 @@
                     <section v-if="workChannel" class="notification-channels__members" :aria-label="t('messageNotification.members.section')">
                       <h3>{{ t('messageNotification.members.section') }}</h3>
                       <p>{{ t('messageNotification.members.sectionHelp') }}</p>
-                      <WechatMembersSummary v-if="canSyncMembers" :model="memberDrawer" @match="autoMatchMembers" @reload="reloadMembers">
-                        <j-permission-button size="small" :has-permission="[notificationPermissions.channels.bind]" :disabled="operationBusy || workRecipients.open.value || memberDrawer.state === 'loading'" @click="showMembers()">{{ t('messageNotification.members.manage') }} ›</j-permission-button>
+                      <WechatMembersSummary :available="canSyncMembers" :model="memberDrawer" @match="autoMatchMembers" @reload="reloadMembers">
+                        <j-permission-button size="small" :has-permission="canSyncMembers" :disabled="operationBusy || workRecipients.open.value || memberDrawer.state === 'loading'" @click="showMembers()">{{ t('messageNotification.members.manage') }} ›</j-permission-button>
                       </WechatMembersSummary>
-                      <div v-else class="notification-page__actions">
-                        <a-button size="small" disabled>{{ t('messageNotification.members.autoMatch') }}</a-button>
-                        <j-permission-button size="small" :has-permission="[notificationPermissions.channels.bind]" disabled>{{ t('messageNotification.members.manage') }} ›</j-permission-button>
-                      </div>
                     </section>
                     <WorkRecipientGroups v-if="workChannel" :work="workRecipients" :can-manage="canManageWork" :disabled="operationBusy || memberDrawer.open"
                       @close="closeWorkRecipients" @reload="reloadWorkRecipients" />
@@ -143,36 +158,113 @@ const {
 } = useChannelsPage()
 </script>
 
-<style scoped src="../shared/layout.css"></style>
-<style scoped>
-.notification-channels__tree { background: transparent; }
-.notification-channels__tree :deep(.ant-tree-title) { display: block; width: 100%; min-width: 0; }
-.notification-channels__node { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.notification-channels__node-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notification-channels__icon { flex: 0 0 auto; width: var(--space-5); height: var(--space-5); object-fit: contain; }
-.notification-channels__node-state { margin-left: auto; color: var(--text-color-secondary); font-size: var(--fs-12); white-space: nowrap; }
-.notification-channels__provider-feedback { margin-top: var(--space-3); color: var(--text-color-secondary); font-size: var(--fs-12); }
-.notification-channels__heading { display: flex; align-items: flex-start; gap: var(--space-3); }
-.notification-channels__heading-icon { flex-shrink: 0; width: var(--space-8); height: var(--space-8); object-fit: contain; }
-.notification-channels__summary { flex: 1; min-width: 0; }
-.notification-channels__title-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.notification-channels__title-row h2 { margin: 0; font-size: var(--fs-18); font-weight: 500; }
-.notification-channels__summary p { margin: var(--space-2) 0 0; font-size: var(--fs-12); color: var(--text-color-secondary); }
-.notification-channels__body { display: flex; flex-direction: column; overflow: hidden; }
-.notification-channels__editor { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.notification-channels__editor :deep(.notification-channels__members) { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); }
-.notification-channels__editor :deep(.notification-channels__members h3) { margin: 0 0 var(--space-2); font-size: var(--fs-14); font-weight: 500; }
-.notification-channels__editor :deep(.notification-channels__members p) { margin: 0 0 var(--space-3); color: var(--text-color-secondary); font-size: var(--fs-12); }
-.notification-channels__content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: var(--space-6); flex: 1; min-height: 0; }
-.notification-channels__content--help { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.notification-channels__alert { flex-shrink: 0; margin-bottom: var(--space-4); }
-.notification-channels__footer { justify-content: flex-start; }
-.notification-channels__mobile-nav { flex-shrink: 0; }
-.notification-channels__mobile-feedback { flex-shrink: 0; max-height: 8rem; overflow-y: auto; }
-@media (max-width: 64rem) {
-  .notification-channels__body { display: block; overflow: auto; }
-  .notification-channels__content--help { grid-template-columns: minmax(0, 1fr); }
-  .notification-channels__editor { overflow: visible; }
+<style scoped lang="less">
+@import '../shared/layout.less';
+
+@import './channelDirectory.less';
+.notification-channels__heading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
 }
-@media (max-width: 48rem) { .notification-channels__heading { flex-wrap: wrap; } .notification-channels__summary { flex-basis: calc(100% - 3rem); } }
+.notification-channels__heading-icon {
+  flex-shrink: 0;
+  width: var(--space-8);
+  height: var(--space-8);
+  object-fit: contain;
+}
+.notification-channels__summary {
+  flex: 1;
+  min-width: 0;
+}
+.notification-channels__title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.notification-channels__title-row h2 {
+  margin: 0;
+  font-size: var(--fs-18);
+  font-weight: 500;
+}
+.notification-channels__summary p {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.notification-channels__body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.notification-channels__editor {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.notification-channels__editor :deep(.notification-channels__members) {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.notification-channels__editor :deep(.notification-channels__members h3) {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+.notification-channels__editor :deep(.notification-channels__members p) {
+  margin: 0 0 var(--space-3);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.notification-channels__content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-6);
+  flex: 1;
+  min-height: 0;
+}
+.notification-channels__content--help {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.notification-channels__alert {
+  flex-shrink: 0;
+  margin-bottom: var(--space-4);
+}
+.notification-channels__footer {
+  justify-content: flex-start;
+}
+.notification-channels__mobile-nav {
+  flex-shrink: 0;
+}
+.notification-channels__mobile-feedback {
+  flex-shrink: 0;
+  max-height: 8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 64rem) {
+  .notification-channels__body {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .notification-channels__content--help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .notification-channels__editor {
+    overflow: visible;
+  }
+}
+@media (max-width: 48rem) {
+  .notification-channels__heading {
+    flex-wrap: wrap;
+  }
+  .notification-channels__summary {
+    flex-basis: calc(100% - 3rem);
+  }
+}
 </style>

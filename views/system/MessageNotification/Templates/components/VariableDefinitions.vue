@@ -49,13 +49,34 @@ const typeOptions = computed(() => Object.keys(variableTypeFormats).map(value =>
 const dateOptions = [variableTypeFormats.date, 'yyyy-MM-dd', 'timestamp'].map(value => ({ value, label: value }))
 </script>
 
-<style scoped>
-.template-used-variables { min-width: 0; margin-block: var(--space-4); container-type: inline-size; }
-.template-used-variables h3 { margin: 0 0 var(--space-2); font: inherit; }
-.template-used-variables :deep(.ant-table-cell) { overflow-wrap: anywhere; }
-.template-used-variables :deep(.ant-select) { width: 100%; min-width: 0; }
-.template-used-variables__control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+<style scoped lang="less">
+.template-used-variables {
+  min-width: 0;
+  margin-block: var(--space-4);
+  container-type: inline-size;
+}
+.template-used-variables h3 {
+  margin: 0 0 var(--space-2);
+  font: inherit;
+}
+.template-used-variables :deep(.ant-table-cell) {
+  overflow-wrap: anywhere;
+}
+.template-used-variables :deep(.ant-select) {
+  width: 100%;
+  min-width: 0;
+}
+.template-used-variables__control-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 @container (max-width: 26rem) {
-  .template-used-variables :deep(.ant-table.ant-table-small .ant-table-cell) { padding-inline: var(--space-1); }
+  .template-used-variables :deep(.ant-table.ant-table-small .ant-table-cell) {
+    padding-inline: var(--space-1);
+  }
 }
 </style>

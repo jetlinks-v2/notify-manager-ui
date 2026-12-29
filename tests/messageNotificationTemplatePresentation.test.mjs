@@ -26,6 +26,7 @@ const dependencies = {
   vue, 'vue-i18n': { useI18n: () => ({ t: (key, args) => args?.name ? `Example ${args.name}` : key }) },
   '@notify-manager-ui/api/notice-center': remoteApi,
   '@jetlinks-web/core': { request: {} },
+  '@jetlinks-web-core/components/StatusTag/index.vue': { __esModule: true, default: 'span' },
   '@jetlinks-web-core/components/DocumentHelp': { __esModule: true, default: () => null },
 }
 const cache = new Map()

@@ -14,35 +14,35 @@
               <p class="message-templates__description" :title="description">{{ description }}</p>
             </template>
             <template #titleExtra>
-              <a-tag v-if="templateStatus" :color="templateStatus === 'unsaved' ? 'processing' : isDefault ? 'warning' : undefined">
+              <StatusTag :bordered="false" v-if="templateStatus" :status="templateStatus === 'unsaved' ? 'processing' : isDefault ? 'warning' : undefined">
                 {{ t(`messageNotification.templates.${templateStatus}`) }}
-              </a-tag>
+              </StatusTag>
             </template>
             <template #actions>
               <template v-if="business">
-                <a-button :disabled="!canRestoreDefault || !canEdit || busy" :aria-label="t('messageNotification.templates.restoreDefault')" @click="restoreDefault">
+                <j-permission-button :has-permission="editPermission" :disabled="!canRestoreDefault || !canEdit || busy" :aria-label="t('messageNotification.templates.restoreDefault')" @click="restoreDefault">
                   <AIcon type="UndoOutlined" aria-hidden="true" /> {{ t('messageNotification.templates.restoreDefault') }}
-                </a-button>
-                <a-button v-if="canFillInsideMail" :disabled="busy" :loading="fillingInsideMail" :aria-label="t('messageNotification.templates.fillInsideMail')" @click="fillInsideMail">
+                </j-permission-button>
+                <j-permission-button v-if="showFillInsideMail" :has-permission="canFillInsideMail" :disabled="busy" :loading="fillingInsideMail" :aria-label="t('messageNotification.templates.fillInsideMail')" @click="fillInsideMail">
                   <AIcon type="InboxOutlined" aria-hidden="true" /> {{ t('messageNotification.templates.fillInsideMail') }}
-                </a-button>
+                </j-permission-button>
               </template>
-              <a-button v-if="showCreateTemplate" :type="draft || businessLinkPending ? 'default' : 'primary'" :disabled="busy" @click="createTemplate">
+              <j-permission-button :has-permission="notificationPermissions.templates.add" v-if="showCreateTemplate" :type="draft || businessLinkPending ? 'default' : 'primary'" :disabled="busy" @click="createTemplate">
                 {{ t('messageNotification.templates.create') }}
-              </a-button>
-              <a-button v-if="draft && !editing && detailState === 'ready'" type="primary" :disabled="!canEdit || busy" @click="startEditing">
+              </j-permission-button>
+              <j-permission-button :has-permission="editPermission" v-if="draft && !editing && detailState === 'ready'" type="primary" :disabled="!canEdit || busy" @click="startEditing">
                 {{ t('messageNotification.templates.edit') }}
-              </a-button>
+              </j-permission-button>
             </template>
           </DetailHeader>
           <div v-if="compact" class="message-templates__mobile-picker">
             <a-select :value="selectedDirectoryKey" :options="templateOptions" :disabled="busy || !canQuery" :loading="directoryState === 'loading'"
               :placeholder="t('messageNotification.templates.selectBusiness')" show-search option-filter-prop="label" @change="selectTemplate" />
           </div>
-          <div v-if="!canManage" class="message-templates__mobile-picker">
+          <div v-if="standalonePicker" class="message-templates__mobile-picker">
             <a-select :value="selectedTemplateId" :options="importOptions" :disabled="busy || !canQuery" :loading="listState === 'loading'"
               :placeholder="t('messageNotification.templates.selectTemplate')" show-search option-filter-prop="label" @change="selectTemplate" />
-            <a-alert v-if="canQuery" type="info" show-icon :message="t('messageNotification.templates.businessForbidden')" />
+            <a-alert v-if="directoryState === 'forbidden'" type="info" show-icon :message="t('messageNotification.templates.businessForbidden')" />
           </div>
           <a-alert v-if="['error', 'forbidden', 'unavailable'].includes(businessActionState)" type="error" show-icon :message="t(`messageNotification.templates.${businessActionState}`)" />
           <div class="message-templates__channels">
@@ -52,8 +52,13 @@
           <a-alert v-if="listFailure" type="warning" show-icon :message="t(`messageNotification.templates.${catalogState}`)">
             <template #action><a-button size="small" :disabled="busy" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
           </a-alert>
-          <a-spin :wrapper-class-name="`notification-page__body message-templates__detail${editing ? ' message-templates__detail--editing' : ''}`" :spinning="detailState === 'loading' || catalogState === 'loading' || directoryState === 'loading'">
-            <a-alert v-if="detailFailure" type="warning" show-icon :message="t(`messageNotification.templates.${feedbackState}`)">
+          <div class="notification-page__body message-templates__detail" :class="{ 'message-templates__detail--editing': editing }" :aria-busy="detailLoading">
+            <div v-if="detailLoading" class="message-templates__content" :class="{ 'message-templates__content--editing': editing }">
+              <a-skeleton active :paragraph="{ rows: 8 }" />
+              <a-skeleton v-if="editing" active :paragraph="{ rows: 6 }" />
+              <a-skeleton v-if="editing" active :paragraph="{ rows: 5 }" />
+            </div>
+            <a-alert v-else-if="detailFailure" type="warning" show-icon :message="t(`messageNotification.templates.${feedbackState}`)">
               <template #action><a-button size="small" :disabled="busy" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
             </a-alert>
             <template v-else-if="draft && detailState === 'ready'">
@@ -70,11 +75,11 @@
               <a-alert v-else-if="validationMessage" type="error" show-icon :message="validationMessage" />
               <a-alert v-else-if="saveFailure" type="error" show-icon :message="t(`messageNotification.templates.${saveState}`)" />
             </template>
-            <CloudEmpty v-else-if="detailState !== 'loading' && catalogState !== 'loading' && directoryState !== 'loading'" class="notification-page__feedback" :description="t(businessLinkPending && businessLinkState === 'empty' ? 'messageNotification.templates.noAlarm' : catalogState === 'empty' ? 'messageNotification.templates.noChannels' : 'messageNotification.templates.selectBusiness')" />
-          </a-spin>
+            <CloudEmpty v-else-if="!listFailure && !['error', 'forbidden', 'unavailable'].includes(directoryDisplayState)" class="notification-page__feedback" :description="t(businessLinkPending && businessLinkState === 'empty' ? 'messageNotification.templates.noAlarm' : catalogState === 'empty' ? 'messageNotification.templates.noChannels' : 'messageNotification.templates.selectBusiness')" />
+          </div>
           <StickyActionBar v-if="editing && draft && detailState === 'ready'" position="inline" class="notification-page__footer" :hint="dirty ? t('messageNotification.templates.unsaved') : ''">
             <a-button :disabled="busy" @click="requestDiscard">{{ t('messageNotification.templates.cancelEdit') }}</a-button>
-            <a-button type="primary" :loading="saving" :disabled="!canSave || uploading || !dirty && entry?.existing" @click="save">{{ t('messageNotification.templates.save') }}</a-button>
+            <j-permission-button :has-permission="editPermission" type="primary" :loading="saving" :disabled="!canSave || uploading || !dirty && entry?.existing" @click="save">{{ t('messageNotification.templates.save') }}</j-permission-button>
           </StickyActionBar>
         </section>
       </template>
@@ -84,62 +89,170 @@
 </template>
 
 <script setup lang="ts">
-import { defineAsyncComponent, ref } from 'vue'
+import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
+import { notificationPermissions } from '../shared'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useTemplatePage } from './hooks/useTemplatePage'
 import TemplateDirectory from './components/TemplateDirectory.vue'
 import TemplatePreview from './components/TemplatePreview.vue'
 import TemplateVariablePanel from './components/TemplateVariablePanel.vue'
 import TemplateChannelNavigation from './components/TemplateChannelNavigation.vue'
 
+defineOptions({ name: 'MessageNotificationTemplates' })
+
 const TemplateEditor = defineAsyncComponent(() => import('./components/TemplateEditor.vue'))
 const contentEditor = ref<{ insertVariable(id: string): Promise<void>; canInsertVariable: boolean }>()
 const {
   canManage, selectedTemplateId, businessActionState,
-  canFillInsideMail, fillingInsideMail, fillInsideMail,
+  showFillInsideMail, canFillInsideMail, editPermission, fillingInsideMail, fillInsideMail,
   businessLinkPending, businessLinkState, importOptions,
   t, compact, workspace, channels, channelId, templates, configs, listState, configState, channelConfigurationStates, businessTypes, directoryState,
   directoryDisplayState, showCreateTemplate,
   detailState, activeKey, draft, entry, business, dirty, saving, canSave, canQuery, editing, title, description,
-  canEdit, canConfigure, busy, uploading, validationMessage, channelOptions, templateOptions,
+  canEdit, canConfigure, busy, uploading, validationMessage, templateOptions,
   selectedDirectoryKey, directoryConfigId, listFailure, detailFailure, feedbackState, saveFailure, saveState, confirmation,
   isDefault, canRestoreDefault, missingConfiguration, hasContent, catalogState, metadata, metadataState, availableVariables, saveOutcomeUnknown,
   currentChannel, activeConfig, configurationsByChannel, activeConfigId, templateStatus, setUploading, reload, changeChannel, selectConfiguration, selectTemplate, createTemplate, save,
   startEditing, restoreDefault, requestDiscard, goConfigure, resolveConfirmation,
 } = useTemplatePage()
+const standalonePicker = computed(() => !canManage.value && canQuery.value && workspace.catalogState.value === 'ready')
+const detailLoading = computed(() => [detailState.value, catalogState.value, directoryState.value, listState.value].includes('loading'))
 </script>
 
-<style scoped src="../shared/layout.css"></style>
-<style scoped>
-.message-templates__directory > .template-directory { flex: 1; min-height: 0; }
-.message-templates .message-templates__header { flex-direction: row; flex-wrap: wrap; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; }
-.message-templates__header :deep(.cloud-detail-header__actions) { width: auto; }
-.message-templates__description { margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.message-templates__channels { flex-shrink: 0; overflow-x: auto; min-width: 0; max-width: 100%; padding-bottom: var(--space-1); }
-.message-templates__detail :deep(.ant-spin-container) { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100%; }
-.message-templates__detail :deep(.ant-spin-container > *) { flex-shrink: 0; }
-.message-templates__detail--editing { overflow: hidden; }
-.message-templates__detail--editing :deep(.ant-spin-container) { height: 100%; min-height: 0; }
-.message-templates__detail--editing .message-templates__content { flex-shrink: 1; }
-.message-templates__mobile-picker { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.message-templates__mobile-picker :deep(.ant-select) { width: 100%; }
-.message-templates__content { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.message-templates__workspace { container-type: inline-size; }
-.message-templates__content--editing { display: grid; grid-template-columns: minmax(15rem, 1.15fr) minmax(10rem, .55fr) minmax(17rem, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; gap: var(--space-4); min-height: 0; }
-.message-templates__content--editing > .template-editor { min-height: 0; overflow: auto; }
+<style scoped lang="less">
+@import '../shared/layout.less';
+
+.message-templates__directory > .template-directory {
+  flex: 1;
+  min-height: 0;
+}
+.message-templates .message-templates__header {
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.message-templates__header :deep(.cloud-detail-header__actions) {
+  width: auto;
+}
+.message-templates__description {
+  margin: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.message-templates__channels {
+  flex-shrink: 0;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: var(--space-1);
+}
+.message-templates__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.message-templates__detail > * {
+  flex-shrink: 0;
+}
+.message-templates__detail--editing {
+  overflow: hidden;
+}
+.message-templates__detail--editing .message-templates__content {
+  flex-shrink: 1;
+}
+.message-templates__mobile-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.message-templates__mobile-picker :deep(.ant-select) {
+  width: 100%;
+}
+.message-templates__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.message-templates__workspace {
+  container-type: inline-size;
+}
+.message-templates__content--editing {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1.15fr) minmax(10rem, 0.55fr) minmax(17rem, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-4);
+  min-height: 0;
+}
+.message-templates__content--editing > .template-editor {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 @container (max-width: 48rem) {
-  .message-templates__detail--editing { overflow: auto; }
-  .message-templates__detail--editing :deep(.ant-spin-container) { height: auto; min-height: 100%; }
-  .message-templates__content--editing { grid-template-columns: minmax(0, 1fr) minmax(10rem, .7fr); grid-template-rows: none; align-items: start; }
-  .message-templates__content--editing > .template-variables { max-height: 28rem; }
-  .message-templates__content--editing > .template-preview { grid-column: 1 / -1; }
+  .message-templates__detail--editing {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .message-templates__detail--editing .message-templates__content {
+    flex: 0 0 auto;
+  }
+  .message-templates__content--editing {
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.7fr);
+    grid-template-rows: none;
+    align-items: start;
+  }
+  .message-templates__content--editing > .template-variables {
+    max-height: 28rem;
+  }
+  .message-templates__content--editing > .template-preview {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 62rem) {
-  .message-templates__detail--editing { overflow: auto; }
-  .message-templates__detail--editing :deep(.ant-spin-container) { height: auto; min-height: 100%; }
-  .message-templates__content--editing { grid-template-columns: minmax(0, 1fr) minmax(10rem, .7fr); grid-template-rows: none; align-items: start; }
-  .message-templates__content--editing > .template-variables { max-height: 28rem; }
-  .message-templates__content--editing > .template-preview { grid-column: 1 / -1; }
+  .message-templates__detail--editing {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .message-templates__detail--editing .message-templates__content {
+    flex: 0 0 auto;
+  }
+  .message-templates__content--editing {
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 0.7fr);
+    grid-template-rows: none;
+    align-items: start;
+  }
+  .message-templates__content--editing > .template-variables {
+    max-height: 28rem;
+  }
+  .message-templates__content--editing > .template-preview {
+    grid-column: 1 / -1;
+  }
 }
-@container (max-width: 34rem) { .message-templates__content--editing { grid-template-columns: minmax(0, 1fr); } .message-templates__content--editing > .template-preview { grid-column: auto; } }
-@media (max-width: 40rem) { .message-templates__content--editing { grid-template-columns: minmax(0, 1fr); } .message-templates__content--editing > .template-preview { grid-column: auto; } }
+@container (max-width: 34rem) {
+  .message-templates__content--editing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .message-templates__content--editing > .template-preview {
+    grid-column: auto;
+  }
+}
+@media (max-width: 40rem) {
+  .message-templates__content--editing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .message-templates__content--editing > .template-preview {
+    grid-column: auto;
+  }
+}
 </style>

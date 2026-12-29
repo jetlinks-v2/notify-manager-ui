@@ -1,6 +1,6 @@
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { usePermission } from '@jetlinks-web/hooks'
+import { usePermission } from '@jetlinks-web-core/hooks'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
 import { messageNotificationApi } from '../../../../api/notice/messageNotification'
 import { notificationEnumValue, notificationNavigationTarget, notificationPermissions, resolveNotificationChannel, type NotificationHistory } from '../shared'
@@ -15,8 +15,10 @@ export function useRecordDetail(record: Ref<NotificationHistory | undefined>, op
   const canViewTemplates = usePermission(notificationPermissions.templates.query).hasPerm
   const channel = computed(() => resolveNotificationChannel(record.value?.notifyType, record.value?.provider))
   const channelId = computed(() => [notificationEnumValue(record.value?.notifyType), notificationEnumValue(record.value?.provider)].filter(Boolean).join(':'))
-  const canGoChannel = computed(() => canViewChannels.value && !!record.value?.notifierId && !!notificationEnumValue(record.value?.notifyType) && !!notificationEnumValue(record.value?.provider))
-  const canGoTemplate = computed(() => canViewTemplates.value && !!record.value?.templateId && !!channel.value)
+  const hasChannelTarget = computed(() => !!record.value?.notifierId && !!notificationEnumValue(record.value?.notifyType) && !!notificationEnumValue(record.value?.provider))
+  const hasTemplateTarget = computed(() => !!record.value?.templateId && !!channel.value)
+  const canGoChannel = computed(() => canViewChannels.value && hasChannelTarget.value)
+  const canGoTemplate = computed(() => canViewTemplates.value && hasTemplateTarget.value)
   const closeButton = ref<{ focus: () => void }>()
   const templateName = ref('')
   const templateLoading = ref(false)
@@ -89,5 +91,5 @@ export function useRecordDetail(record: Ref<NotificationHistory | undefined>, op
     closeButton.value?.focus()
   }
 
-  return { summary, channelIcon, sentContent, contentSections, emailContentHtml, closeButton, afterOpenChange, canGoChannel, canGoTemplate, navigate }
+  return { summary, channelIcon, sentContent, contentSections, emailContentHtml, closeButton, afterOpenChange, hasChannelTarget, hasTemplateTarget, templateLoading, canGoChannel, canGoTemplate, navigate }
 }

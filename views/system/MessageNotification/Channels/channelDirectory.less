@@ -1,0 +1,49 @@
+.notification-channels__tree {
+  background: transparent;
+}
+.notification-channels__tree-skeleton {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+.notification-channels__tree-skeleton :deep(.ant-skeleton-title) {
+  margin-block: 0;
+}
+.notification-channels__loading {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-6);
+}
+.notification-channels__tree :deep(.ant-tree-title) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.notification-channels__node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.notification-channels__node-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notification-channels__icon {
+  flex: 0 0 auto;
+  width: var(--space-5);
+  height: var(--space-5);
+  object-fit: contain;
+}
+.notification-channels__node-state {
+  margin-left: auto;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+.notification-channels__provider-feedback {
+  margin-top: var(--space-3);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}

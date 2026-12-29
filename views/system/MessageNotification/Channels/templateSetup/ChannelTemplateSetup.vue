@@ -28,11 +28,11 @@
       <a-alert v-if="summary" class="channel-template-setup__status" :type="smsDefaultsUnavailable ? 'warning' : 'info'"
         :message="summary" :description="smsDefaultsUnavailable ? t(prefix + 'smsDefaults') : undefined" show-icon />
       <p v-else-if="model.noPermission" class="channel-template-setup__hint">{{ t(prefix + 'noPermission') }}</p>
-      <div v-if="canFill || canView" class="channel-template-setup__actions">
-        <a-button v-if="canFill" size="small" :loading="model.generating" :disabled="model.disabled" @click="emit('fill')">
+      <div v-if="showFill || showView" class="channel-template-setup__actions">
+        <j-permission-button v-if="showFill" :has-permission="model.canFill" size="small" :loading="model.generating" :disabled="model.disabled" @click="emit('fill')">
           {{ t(prefix + (failed ? 'retry' : 'fill')) }}
-        </a-button>
-        <a-button v-if="canView" type="link" size="small" :disabled="model.disabled" @click="emit('view')">
+        </j-permission-button>
+        <a-button v-if="showView" type="link" size="small" :disabled="model.disabled" @click="emit('view')">
           {{ t('messageNotification.templates.title') }}
         </a-button>
       </div>
@@ -53,8 +53,8 @@ const prefix = 'messageNotification.channels.templateSetup.'
 const { t } = useI18n()
 const failed = computed(() => !!(props.model.result?.failed.length || props.model.result?.loadFailure))
 const smsDefaultsUnavailable = computed(() => props.model.result?.loadFailure === 'smsDefaults')
-const canFill = computed(() => props.model.canFill && (props.mode !== 'feedback' || failed.value))
-const canView = computed(() => !!(props.model.result?.created || props.model.result?.skipped))
+const showFill = computed(() => props.model.showFill && (props.mode !== 'feedback' || failed.value))
+const showView = computed(() => !!(props.model.result?.created || props.model.result?.skipped))
 const showFields = computed(() => props.mode !== 'feedback' && !!props.model.fields.length)
 const smsOptionsFeedback = computed(() => {
   const states = props.model.smsOptionsState
@@ -94,14 +94,41 @@ const summary = computed(() => {
   if (!result.created && !result.skipped) return t(prefix + 'empty')
   return t(prefix + 'summary', { created: result.created, skipped: result.skipped, failed: 0 })
 })
-const showFeedback = computed(() => props.mode !== 'fields' && !!(summary.value || props.model.noPermission || canFill.value || canView.value))
+const showFeedback = computed(() => props.mode !== 'fields' && !!(summary.value || props.model.noPermission || showFill.value || showView.value))
 </script>
 
-<style scoped>
-.channel-template-setup { display: grid; gap: var(--space-3); min-width: 0; max-width: 55rem; margin-top: var(--space-5); }
-.channel-template-setup__title { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--jet-theme-text-title); font-size: var(--fs-14); font-weight: 500; }
-.channel-template-setup__help { color: var(--text-color-secondary); cursor: help; }
-.channel-template-setup__hint { margin: 0; color: var(--text-color-secondary); font-size: var(--fs-12); }
-.channel-template-setup__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.channel-template-setup__status { overflow-wrap: anywhere; }
+<style scoped lang="less">
+.channel-template-setup {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 55rem;
+  margin-top: var(--space-5);
+}
+.channel-template-setup__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  color: var(--text-color);
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+.channel-template-setup__help {
+  color: var(--text-color-secondary);
+  cursor: help;
+}
+.channel-template-setup__hint {
+  margin: 0;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.channel-template-setup__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.channel-template-setup__status {
+  overflow-wrap: anywhere;
+}
 </style>

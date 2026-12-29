@@ -22,16 +22,15 @@ const dependencies = {
   }) },
   '@jetlinks-web/core': { request: {} },
   '@jetlinks-web-core/hooks/useNotificationConfigNavigation': { useNotificationConfigNavigation: () => ({ available: vue.ref(true), open() {} }) },
-  '@jetlinks-web-core/components/Upload/utils': { getFileName: file => file.name },
-  '@jetlinks-web/utils': { downloadFileByUrl() {}, onlyMessage() {} },
-  '@jetlinks-web-core/utils': { getImageUrl: id => `/files/${encodeURIComponent(id)}` },
+  '@jetlinks-web-core/utils': { downloadFileByUrl() {}, onlyMessage() {} },
+  '../../../services/file-address': { getFileDownloadUrl: value => value },
   '@jetlinks-web-core/store/menu': { useMenuStore: () => ({ jumpPage() {} }) },
   '@jetlinks-web-core/store/auth': {},
   // 页面守卫用例不渲染子组件，AutoTree 的真实布局由浏览器验证。
   '@jetlinks-web-core/components/AutoTree': { __esModule: true, default: () => null },
   '@jetlinks-web-core/components/Upload/File/index.vue': { __esModule: true, default: () => null },
   '@jetlinks-web-core/components/Upload/File/useFileDownload': { getFileDownloadUrl: file => file.response?.result?.accessUrl || file.url },
-  '@jetlinks-web-core/components/Upload/utils': { createFileUploadCustomRequest: () => () => {} },
+  '@jetlinks-web-core/components/Upload/utils': { getFileName: file => file.name, createFileUploadCustomRequest: () => () => {} },
   '@notify-manager-ui/api/notice-center': Object.fromEntries([
     'queryAliyunSmsSigns_api', 'queryAliyunSmsTemplates_api', 'queryWechatCorpDepartments_api',
     'queryWechatCorpTags_api', 'queryWechatCorpUsers_api',
@@ -47,7 +46,9 @@ function load(filename, inline = true) {
   const { code } = transformSync(source, { loader: 'ts', format: 'cjs' })
   const module = { exports: {} }
   const imports = name => {
-    if (name.endsWith('.css')) return {}
+    if (name.endsWith('.css') || name.endsWith('.less')) return {}
+    if (name === '@jetlinks-web-core/components/SkeletonText' || name === '@jetlinks-web-core/components/StatusTag/index.vue') return { __esModule: true, default: () => null }
+    if (/^@jetlinks-web(?:-core)?\/utils$/.test(name)) return dependencies['@jetlinks-web-core/utils']
     if (Object.hasOwn(dependencies, name)) return dependencies[name]
     if (name.startsWith('.')) {
       let path = resolve(dirname(filename), name)
@@ -305,7 +306,7 @@ test('stored platform attachment IDs and base64 resources round-trip and core re
   const previousWindow = globalThis.window
   globalThis.window = { location: { href: 'https://console.example.test/current/page' } }
   try {
-    assert.equal(getFileDownloadUrl(file), 'https://console.example.test/files/file_01H9V8A7B6')
+    assert.equal(getFileDownloadUrl(file), 'https://console.example.test/file/file_01H9V8A7B6')
     assert.equal(getFileDownloadUrl(model.attachmentToUploadFile(draft.attachments[1], 1)), attachments[1].location)
     assert.equal(getFileDownloadUrl(model.attachmentToUploadFile({ name: 'runtime', location: '${reportFile}' }, 2)), undefined)
   } finally {
@@ -428,7 +429,7 @@ async function settlePage() {
 
 async function mountTemplatePage(query = {}, permission = () => true, options = {}) {
   const messages = []
-  dependencies['@jetlinks-web/utils'].onlyMessage = (...args) => messages.push(args)
+  dependencies['@jetlinks-web-core/utils'].onlyMessage = (...args) => messages.push(args)
   const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
   const route = vue.reactive({ query })
   const api = mockApi()
@@ -505,8 +506,8 @@ async function mountTemplatePage(query = {}, permission = () => true, options = 
     onBeforeRouteLeave: callback => { leaveGuard = callback },
     onBeforeRouteUpdate: callback => { updateGuard = callback },
   })
-  dependencies['@jetlinks-web/hooks'] ||= {}
-  dependencies['@jetlinks-web/hooks'].usePermission = code => ({ hasPerm: vue.ref(permission(code.value)) })
+  dependencies['@jetlinks-web-core/hooks'] ||= {}
+  dependencies['@jetlinks-web-core/hooks'].usePermission = code => ({ hasPerm: vue.ref(permission(code.value)) })
   dependencies['@jetlinks-web-core/store/auth'].useAuthStore = () => ({ hasPermission: permission })
   const Page = load(resolve(templatesRoot, 'index.vue'), false).default
   let page
@@ -1363,6 +1364,7 @@ test('补齐站内信重读后保留已有禁用渠道和默认站内信，编�
       saveBusinessChannel: async () => assert.fail('已有设置或无编辑权限时不得写入'),
     })
     try {
+      assert.equal(current.page.showFillInsideMail.value, true)
       assert.equal(current.page.canFillInsideMail.value, mode !== 'add-only')
       if (mode === 'disabled') target.channels.push({ ...definition, id: 'old-inbox', providerId: target.id, state: 'disabled' })
       if (mode === 'default') target.defaultNotifyChannels = ['inside-mail']

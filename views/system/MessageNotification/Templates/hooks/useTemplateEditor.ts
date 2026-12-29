@@ -115,7 +115,7 @@ export function useTemplateEditor(props: EditorProps, emit: (event: 'uploading',
     if (props.draft.variables.some(variable => variable.id === id)) return true
     const available = insertableVariables.value.find(variable => variable.id === id)
     if (!available) return false
-    const declaration = cloneNotificationValue(available)
+    const declaration: NotificationVariable = cloneNotificationValue(available)
     delete declaration.defaultValue
     const format = templateVariableFormat(declaration)
     if (format !== undefined) declaration.format = format

@@ -1,16 +1,21 @@
 <template>
   <JlDrawerShell :open="model.open" :title="t('messageNotification.members.title')" :sub="t('messageNotification.members.description')" :width="1000" @update:open="!$event && emit('close')">
-    <WechatMembersSummary :model="model" @match="emit('match')" @reload="emit('reload')" />
+    <WechatMembersSummary :model="model" :hide-read-failure="!['ready', 'empty'].includes(model.state)" @match="emit('match')" @reload="emit('reload')" />
     <p class="wechat-members__secondary">{{ t('messageNotification.members.matchHelp') }}</p>
-    <MappingFilterBar :terms="model.filterTerms" :fields="filterFields" :counts="model.filterCounts" :disabled="model.busy || model.state !== 'ready'"
+    <MappingFilterBar :terms="model.filterTerms" :fields="filterFields" :loading="model.state === 'loading' || model.state === 'idle'"
+      :counts="['ready', 'empty'].includes(model.state) ? model.filterCounts : undefined" :disabled="model.busy || model.state !== 'ready'"
       @filter="emit('filter', $event)" @status="emit('status', $event)" />
-    <a-spin v-if="model.state === 'loading'" :tip="t('messageNotification.common.loading')" />
-    <CloudEmpty v-else-if="['error', 'forbidden', 'unavailable'].includes(model.state)" :description="t(`messageNotification.state.${model.state}`)" />
+    <a-skeleton v-if="model.state === 'loading' || model.state === 'idle'" active :paragraph="{ rows: 12, width: '100%' }" />
+    <a-result v-else-if="['error', 'forbidden', 'unavailable'].includes(model.state)"
+      :status="model.state === 'forbidden' ? '403' : model.state === 'error' ? 'error' : 'info'"
+      :title="t(`messageNotification.state.${model.state}`)">
+      <template #extra><a-button :disabled="model.busy" @click="emit('reload')">{{ t('messageNotification.members.retryRead') }}</a-button></template>
+    </a-result>
     <CloudEmpty v-else-if="model.state === 'empty'" :description="t('messageNotification.members.empty')" />
     <template v-else-if="model.state === 'ready'">
       <a-alert v-if="model.pendingCount" type="info" show-icon :message="t('messageNotification.members.preview', { count: model.pendingCount })" />
       <CloudEmpty v-if="!model.rows.length" :description="t('messageNotification.members.noResults')"><a-button type="link" @click="emit('resetFilters')">{{ t('messageNotification.members.showAll') }}</a-button></CloudEmpty>
-      <a-table v-else :columns="columns" :data-source="model.rows" row-key="id" size="small" :scroll="{ x: 890 }" :pagination="pagination">
+      <a-table v-else :columns="columns" :data-source="pageRows" row-key="id" size="small" :scroll="{ x: 890 }" :pagination="false">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'member'">
             <template v-if="record.memberId"><div>{{ record.member?.name || record.binding?.providerName || record.memberId }}</div><span class="wechat-members__secondary">{{ record.memberAvailable ? record.member?.mobile || record.memberId : t('messageNotification.members.memberUnavailable') }}</span></template>
@@ -20,7 +25,7 @@
             <div>{{ record.user.name || record.id }}</div><span class="wechat-members__secondary">{{ record.userAvailable ? record.user.username : t('messageNotification.members.userUnavailable') }}</span>
           </template>
           <span v-else-if="column.key === 'method'">{{ t(`messageNotification.members.state.${record.status}`) }}</span>
-          <a-tag v-else-if="column.key === 'status'" :color="record.mappingStatus === 'bound' ? 'success' : record.mappingStatus === 'invalid' ? 'error' : 'default'">{{ t(`messageNotification.members.filter.${record.mappingStatus}`) }}</a-tag>
+          <StatusTag :bordered="false" v-else-if="column.key === 'status'" :status="record.mappingStatus === 'bound' ? 'success' : record.mappingStatus === 'invalid' ? 'error' : 'default'">{{ t(`messageNotification.members.filter.${record.mappingStatus}`) }}</StatusTag>
           <div v-else-if="column.key === 'actions'" class="wechat-members__actions">
             <a-popover v-if="record.userAvailable" :open="editingUser === record.id" trigger="click" placement="bottomRight" :destroy-tooltip-on-hide="true" @open-change="setEditing(record.id, $event)">
               <template #content>
@@ -41,21 +46,27 @@
               </template>
               <a-button type="link" :disabled="model.busy || model.refreshRequired" :aria-expanded="editingUser === record.id" aria-haspopup="dialog">{{ t(record.memberId ? 'messageNotification.members.change' : 'messageNotification.members.chooseMember') }}</a-button>
             </a-popover>
-            <a-popconfirm v-if="record.binding" :title="t('messageNotification.members.confirmUnbind')" :ok-text="t('messageNotification.members.unbind')" :cancel-text="t('messageNotification.common.cancel')" :disabled="model.busy || model.refreshRequired" @confirm="emit('unbind', record.binding.id)">
-              <a-button type="link" danger :disabled="model.busy || model.refreshRequired">{{ t('messageNotification.members.unbind') }}</a-button>
-            </a-popconfirm>
+            <j-permission-button v-if="record.binding" type="link" danger :has-permission="notificationPermissions.channels.bind"
+              :disabled="model.busy || model.refreshRequired" :pop-confirm="{
+                title: t('messageNotification.members.confirmUnbind'), okText: t('messageNotification.members.unbind'),
+                cancelText: t('messageNotification.common.cancel'), onConfirm: () => emit('unbind', record.binding.id),
+              }">{{ t('messageNotification.members.unbind') }}</j-permission-button>
           </div>
         </template>
       </a-table>
+      <CorePagination v-bind="pagination" />
     </template>
     <template #foot><StickyActionBar position="inline">
       <a-button :disabled="model.busy" @click="emit('close')">{{ t('messageNotification.common.close') }}</a-button>
-      <a-button type="primary" :loading="model.busy" :disabled="!model.canSave" @click="emit('save')">{{ t('messageNotification.members.save') }}</a-button>
+      <j-permission-button type="primary" :has-permission="notificationPermissions.channels.bind" :loading="model.busy" :disabled="!model.canSave" @click="emit('save')">{{ t('messageNotification.members.save') }}</j-permission-button>
     </StickyActionBar></template>
   </JlDrawerShell>
 </template>
 
 <script setup lang="ts">
+import { notificationPermissions } from '../../shared'
+import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
+import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import { useWechatMembersDrawer, type WechatMembersDrawerModel } from './useWechatMembersDrawer'
 import type { MemberFilterTerm, MemberStatusFilter } from './useWechatMembers'
 import MappingFilterBar from './MappingFilterBar.vue'
@@ -69,15 +80,43 @@ const emit = defineEmits<{
   (event: 'unbind', value: string): void
   (event: 'assign', userId: string, memberId?: string): void
 }>()
-const { t, columns, filterFields, editingUser, setEditing, selectMember, selectNode, stopEditing, pagination, memberTree, memberKeyword, expandedKeys, selectedKeys, expand, searchInput } = useWechatMembersDrawer(() => props.model, (userId, memberId) => emit('assign', userId, memberId))
+const { t, columns, filterFields, editingUser, setEditing, selectMember, selectNode, stopEditing, pagination, pageRows, memberTree, memberKeyword, expandedKeys, selectedKeys, expand, searchInput } = useWechatMembersDrawer(() => props.model, (userId, memberId) => emit('assign', userId, memberId))
 </script>
 
-<style scoped>
-.wechat-members__member-picker { display: flex; flex-direction: column; gap: var(--space-3); width: 20rem; max-width: calc(100vw - 3rem); }
-.wechat-members__tree { height: 16rem; max-height: 40vh; overflow: hidden; }
-.wechat-members__tree-node { display: flex; align-items: center; gap: var(--space-2); }
-.wechat-members__tree-label { display: flex; flex: 1; min-width: 0; flex-direction: column; overflow-wrap: anywhere; }
-.wechat-members__tree-node > .wechat-members__secondary { flex-shrink: 0; }
-.wechat-members__secondary { color: var(--text-color-secondary); font-size: var(--fs-12); }
-.wechat-members__actions { display: flex; align-items: center; }
+<style scoped lang="less">
+.wechat-members__member-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 20rem;
+  max-width: calc(100vw - 3rem);
+}
+.wechat-members__tree {
+  height: 16rem;
+  max-height: 40vh;
+  overflow: hidden;
+}
+.wechat-members__tree-node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.wechat-members__tree-label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.wechat-members__tree-node > .wechat-members__secondary {
+  flex-shrink: 0;
+}
+.wechat-members__secondary {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.wechat-members__actions {
+  display: flex;
+  align-items: center;
+}
 </style>

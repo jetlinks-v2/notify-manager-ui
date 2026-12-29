@@ -33,6 +33,8 @@ const { t, captureProviderCaret } = props.editor
 const { title, body, messageField, advancedFields, changeTitle, changeBody } = useTemplateMessageEditor(props.editor)
 </script>
 
-<style scoped>
-.wechat-template-editor { min-width: 0; }
+<style scoped lang="less">
+.wechat-template-editor {
+  min-width: 0;
+}
 </style>

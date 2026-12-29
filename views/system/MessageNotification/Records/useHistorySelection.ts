@@ -1,5 +1,5 @@
 import { computed, shallowRef, watch, type Ref } from 'vue'
-import { downloadFileByUrl } from '@jetlinks-web/utils'
+import { downloadFileByUrl } from '@jetlinks-web-core/utils'
 import { cloneNotificationValue, type NotificationHistory } from '../shared'
 import { historyChannelLabel, historyStateLabel, historyTime } from './presentation'
 

@@ -1,6 +1,6 @@
 import { computed, inject, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { usePermission } from '@jetlinks-web/hooks'
+import { usePermission } from '@jetlinks-web-core/hooks'
 import {
   buildQueryFilter, decodeConditionFilterQuery, encodeConditionFilterQuery,
   type ConditionFilterField, type ConditionFilterTerm,

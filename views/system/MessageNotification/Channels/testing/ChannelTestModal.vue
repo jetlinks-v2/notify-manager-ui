@@ -92,15 +92,62 @@ const recipientHelp = computed(() => {
 })
 </script>
 
-<style scoped>
-.notification-channel-test__preview { padding: var(--space-3); margin-bottom: var(--space-4); background: var(--bg-sunken); border-radius: var(--r-2); overflow-wrap: anywhere; color: var(--text-color-secondary); font-size: var(--fs-12); max-height: 220px; overflow-y: auto; }
-.notification-channel-test__preview p { margin: 0; white-space: pre-wrap; }
-.notification-channel-test__recipients { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; margin-top: var(--space-4); }
-.notification-channel-test__option { border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--space-3); }
-.notification-channel-test__option--selected { border-color: var(--primary-color); background: var(--primary-color-1); }
-.notification-channel-test__hint { display: block; color: var(--text-color-secondary); font-size: var(--fs-12); overflow-wrap: anywhere; white-space: normal; }
-.notification-channel-test__address { margin: var(--space-3) 0 0 var(--space-6); }
-.notification-channel-test__address .notification-channel-test__hint { margin-top: var(--space-1); }
-.notification-channel-test__sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.notification-channel-test__result, .notification-channel-test__target { margin-top: var(--space-4); }
+<style scoped lang="less">
+.notification-channel-test__preview {
+  padding: var(--space-3);
+  margin-bottom: var(--space-4);
+  background: var(--bg-sunken);
+  border-radius: var(--r-2);
+  overflow-wrap: anywhere;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.notification-channel-test__preview p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.notification-channel-test__recipients {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-4);
+}
+.notification-channel-test__option {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: var(--space-3);
+}
+.notification-channel-test__option--selected {
+  border-color: var(--primary-color);
+  background: var(--primary-color-1);
+}
+.notification-channel-test__hint {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.notification-channel-test__address {
+  margin: var(--space-3) 0 0 var(--space-6);
+}
+.notification-channel-test__address .notification-channel-test__hint {
+  margin-top: var(--space-1);
+}
+.notification-channel-test__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.notification-channel-test__result,
+.notification-channel-test__target {
+  margin-top: var(--space-4);
+}
 </style>

@@ -2,8 +2,8 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { usePermission } from '@jetlinks-web/hooks'
-import { onlyMessage } from '@jetlinks-web/utils'
+import { usePermission } from '@jetlinks-web-core/hooks'
+import { onlyMessage } from '@jetlinks-web-core/utils'
 import { useMediaQuery } from '@vueuse/core'
 import { useNotificationConfigNavigation } from '@jetlinks-web-core/hooks/useNotificationConfigNavigation'
 import { useAuthStore } from '@jetlinks-web-core/store/auth'
@@ -39,18 +39,21 @@ export function useTemplatePage() {
   const directoryDisplayState = computed(() => canQuery.value && !canManage.value ? 'empty' : directory.directoryState.value)
   const workspace = useTemplateWorkspace({ query: canQuery, add: canAdd, update: canUpdate }, messageNotificationApi, t)
   const { channelId, templates, draft, business, channels, detailState, listState, saving } = workspace
-  const showCreateTemplate = computed(() => canQuery.value && canAdd.value && !business.value)
+  const initialized = ref(false)
+  const showCreateTemplate = computed(() => initialized.value && !business.value && directory.directoryState.value !== 'loading'
+    && ['ready', 'empty'].includes(workspace.catalogState.value) && listState.value !== 'loading' && detailState.value !== 'loading')
+  const editPermission = computed(() => workspace.entry.value?.existing ? notificationPermissions.templates.update : notificationPermissions.templates.add)
   const businessNavigation = useTemplateBusinessNavigation(computed(() => route.query), directory.businessTypes, directory.directoryState, channels)
   const configurationNavigation = useNotificationConfigNavigation(() => workspace.refreshConfigs(), 'system/MessageNotification/Channels')
   const canConfigure = computed(() => canQueryConfig.value && configurationNavigation.available.value)
   const fillingInsideMail = ref(false)
   const businessActionState = ref('idle')
   const selectedBusinessId = computed(() => identity(business.value))
-  const canFillInsideMail = computed(() => Boolean(canQuery.value && canUpdate.value && directory.insideMailChannel.value
+  const showFillInsideMail = computed(() => Boolean(directory.insideMailChannel.value
     && business.value?.id && !hasInsideMailChannel(business.value)))
+  const canFillInsideMail = computed(() => showFillInsideMail.value && canQuery.value && canUpdate.value)
   const uploading = ref(false)
   const editing = ref(false)
-  const initialized = ref(false)
   const selectionUnavailable = ref(false)
   const validationMessage = ref('')
   const confirmation = reactive({ open: false })
@@ -306,7 +309,7 @@ export function useTemplatePage() {
     canManage, selectedBusiness: business, selectedBusinessId, businessActionState,
     businessLinkPending: businessNavigation.requested, businessLinkState: businessNavigation.state, importOptions, directoryDisplayState, showCreateTemplate,
     t, compact, workspace, ...workspace, ...directory, canQuery, canEdit, canConfigure, busy, uploading,
-    canFillInsideMail, fillingInsideMail, fillInsideMail,
+    showFillInsideMail, editPermission, canFillInsideMail, fillingInsideMail, fillInsideMail,
     editing, title, description, activeConfig, activeConfigId, directoryConfigId, templateStatus, selectedDirectoryKey, selectedTemplateId, templateOptions,
     validationMessage, channelOptions, listFailure, detailFailure, feedbackState, saveFailure,
     missingConfiguration, confirmation, setUploading, reload, changeChannel, selectConfiguration, selectTemplate, createTemplate,

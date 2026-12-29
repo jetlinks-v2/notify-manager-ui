@@ -25,9 +25,27 @@ const emit = defineEmits<{ (event: 'change', value: Record<string, string>[]): v
 const { t, nameKey, validShape, rows, update, remove, add } = useConfigurationPairs(() => props.model, value => emit('change', value))
 </script>
 
-<style scoped>
-.configuration-pairs { display: flex; flex-direction: column; gap: var(--space-2); }
-.configuration-pairs__row { display: flex; gap: var(--space-2); align-items: center; }
-.configuration-pairs__row > :not(button) { flex: 1; min-width: 0; }
-@media (max-width: 48rem) { .configuration-pairs__row { flex-wrap: wrap; } .configuration-pairs__row > :not(button) { flex-basis: 40%; } }
+<style scoped lang="less">
+.configuration-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.configuration-pairs__row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.configuration-pairs__row > :not(button) {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 48rem) {
+  .configuration-pairs__row {
+    flex-wrap: wrap;
+  }
+  .configuration-pairs__row > :not(button) {
+    flex-basis: 40%;
+  }
+}
 </style>

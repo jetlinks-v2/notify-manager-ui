@@ -58,6 +58,7 @@ export function useChannelTemplateSetup(
   let disposed = false
   onScopeDispose(() => { disposed = true })
 
+  const showFill = computed(() => ready.value && (!settingUpSms.value || sms.ready.value))
   const model = computed(() => ({
     available: !!current.value,
     fields: fields.value.map(field => ({ ...field, value: sms.credentialsPending.value ? '' : values.value[field.key],
@@ -68,7 +69,8 @@ export function useChannelTemplateSetup(
     saveBlocked: settingUpSms.value && !sms.credentialsPending.value && !sms.ready.value,
     disabled: !canEdit.value || context.blocked.value,
     generating: context.generating.value,
-    canFill: ready.value && canEdit.value && context.permitted.value && (!settingUpSms.value || sms.ready.value),
+    showFill: showFill.value,
+    canFill: showFill.value && canEdit.value && context.permitted.value,
     noPermission: ready.value && canEdit.value && !context.permitted.value,
     result: feedback.value && feedback.value.id === configId.value && !dirty.value ? feedback.value.result : undefined,
   }))

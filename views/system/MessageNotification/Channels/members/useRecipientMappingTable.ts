@@ -1,3 +1,4 @@
+import { useMappingPagination } from './useMappingPagination'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ConditionFilterField } from '@jetlinks-web-core/components/ConditionFilter'
@@ -31,7 +32,6 @@ export function useRecipientMappingTable(work: WorkRecipientsWorkspace) {
   const { t } = useI18n()
   const terms = ref<MemberFilterTerm[]>([])
   const editingId = ref('')
-  const page = ref(1)
   const expanded = ref<string[]>([])
   const collapsedMatches = ref<string[]>([])
   const isDepartment = computed(() => work.kind.value === 'department')
@@ -83,6 +83,7 @@ export function useRecipientMappingTable(work: WorkRecipientsWorkspace) {
     }
     return asTree(rows.filter(row => visible.has(row.id)).map(row => ({ ...row, contextOnly: !matched.has(row.id) })))
   })
+  const { page, pagination, pageRows } = useMappingPagination(() => tableRows.value, () => { editingId.value = '' })
   const branchKeys = computed(() => {
     const collect = (nodes: typeof tableRows.value): string[] => nodes.flatMap(node => node.children?.length ? [node.id, ...collect(node.children)] : [])
     return collect(tableRows.value)
@@ -94,11 +95,6 @@ export function useRecipientMappingTable(work: WorkRecipientsWorkspace) {
       else expanded.value = keys
     },
   })
-  const pagination = computed(() => ({
-    current: page.value, pageSize: isDepartment.value ? Math.max(tableRows.value.length, 1) : 15,
-    hideOnSinglePage: true, showSizeChanger: false,
-    onChange: (value: number) => { page.value = value; editingId.value = '' },
-  }))
   const pickerProps = computed(() => {
     const options = work.externalOptions.value.map(option => ({
       id: option.value, value: option.value, parentId: option.parentId, title: `${option.title} · ${option.value}`,
@@ -123,6 +119,6 @@ export function useRecipientMappingTable(work: WorkRecipientsWorkspace) {
     if (loaded && isDepartment.value) expanded.value = tableRows.value.filter(row => row.children?.length).map(row => row.id)
   }, { immediate: true })
   watch(ready, () => { editingId.value = '' })
-  return { t, terms, ready, isDepartment, fields, counts, columns, tableRows, expandedKeys, pagination,
+  return { t, terms, ready, isDepartment, fields, counts, columns, tableRows, expandedKeys, pagination, pageRows,
     editingId, duplicateRoleNames, pickerProps, chooseLabel, unbindTitle, choose, closePicker, setStatus }
 }

@@ -28,9 +28,9 @@ const dependencies = {
   'vue-i18n': { useI18n: () => ({ t: (key, args) => args ? `${key}:${JSON.stringify(args)}` : key, te: key => Object.hasOwn(locale, key) }) },
   'vue-router': { onBeforeRouteLeave: guard => { routeGuard = guard }, useRoute: () => pageContext.route, useRouter: () => pageContext.router },
   '@jetlinks-web/core': { request: {} },
-  '@jetlinks-web/hooks': { usePermission: code => ({ hasPerm: pageContext.permissions.get(code) }) },
+  '@jetlinks-web-core/hooks': { usePermission: code => ({ hasPerm: pageContext.permissions.get(code) }) },
   '@vueuse/core': { useWindowSize: () => ({ width: pageContext.width }) },
-  '@jetlinks-web/utils': { onlyMessage: (...args) => pageContext.messages.push(args), randomString: length => randomBytes(length).toString('hex').slice(0, length) },
+  '@jetlinks-web-core/utils': { onlyMessage: (...args) => pageContext.messages.push(args), randomString: length => randomBytes(length).toString('hex').slice(0, length) },
   '@jetlinks-web-core/store/auth': { useAuthStore: () => ({ hasPermission: code => pageContext.permissions.get(code)?.value ?? false }) },
   '@jetlinks-web-core/store/menu': { useMenuStore: () => ({ jumpPage: (...args) => pageContext.jumps.push(args) }) },
   '@jetlinks-web-core/store/system': { useSystemStore: () => ({ layout: { title: 'Test platform' } }) },
@@ -562,7 +562,7 @@ const renderer = vue.createRenderer({
 const control = name => vue.defineComponent({ name, props: ['value', 'disabled', 'placeholder'], setup: (_, { slots }) => () => vue.h('control', slots.default?.()) })
 function mount(component, props = {}) {
   const app = renderer.createApp({ setup: () => () => vue.h(component, props) })
-  for (const name of ['a-form', 'a-form-item', 'a-input', 'a-input-password', 'a-input-number', 'a-typography-text', 'Editable', 'a-modal', 'a-alert', 'a-button', 'a-select', 'a-segmented', 'a-auto-complete', 'a-collapse', 'a-collapse-panel', 'a-textarea', 'AIcon']) app.component(name, control(name))
+  for (const name of ['a-form', 'a-form-item', 'a-input', 'a-input-password', 'a-input-number', 'a-typography-text', 'Editable', 'a-modal', 'a-alert', 'a-button', 'j-permission-button', 'a-select', 'a-segmented', 'a-auto-complete', 'a-collapse', 'a-collapse-panel', 'a-textarea', 'AIcon']) app.component(name, control(name))
   app.mount({})
   return app
 }
@@ -1194,7 +1194,8 @@ test('first configuration renders business fields without identity inputs and pr
   const nodes = [...walk(app._instance.subTree)]
   assert.equal(nodes.some(node => node.props?.['aria-label'] === 'messageNotification.channels.fields.id'), false)
   assert.equal(nodes.some(node => node.props?.['aria-label'] === 'messageNotification.channels.fields.name'), false)
-  assert.equal(nodes.some(node => node.props?.['aria-label'] === '服务地址'), true)
+  const address = nodes.find(node => node.type === 'label' && node.children.some(child => child.children === '服务地址'))
+  assert.ok(address?.props.for && nodes.some(node => node.props?.id === address.props.for))
   assert.equal(nodes.some(node => node.type?.name === 'a-input-password' && node.props['aria-label'] === '访问凭据'), true)
   app.unmount()
 })

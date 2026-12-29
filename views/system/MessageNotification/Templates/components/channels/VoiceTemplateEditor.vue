@@ -29,11 +29,28 @@ const { t, captureProviderCaret } = props.editor
 const { mainFields, playTimesField, advancedFields, playTimes, changePlayTimes } = useVoiceTemplateEditorVisual(props.editor)
 </script>
 
-<style scoped>
-.voice-editor { min-width: 0; }
-.voice-editor__notice { margin-bottom: var(--space-4); background: var(--bg-sunken); border-color: var(--line); color: var(--text-color-secondary); }
-.voice-editor :deep(.ant-form-item) { margin-bottom: var(--space-4); }
-.voice-editor :deep(.ant-form-item-label > label) { color: var(--text-color-secondary); }
-.voice-editor :deep(textarea) { line-height: 1.75; }
-.voice-editor__hint { margin: var(--space-1) 0 0; color: var(--text-color-secondary); line-height: 1.6; }
+<style scoped lang="less">
+.voice-editor {
+  min-width: 0;
+}
+.voice-editor__notice {
+  margin-bottom: var(--space-4);
+  background: var(--bg-sunken);
+  border-color: var(--line);
+  color: var(--text-color-secondary);
+}
+.voice-editor :deep(.ant-form-item) {
+  margin-bottom: var(--space-4);
+}
+.voice-editor :deep(.ant-form-item-label > label) {
+  color: var(--text-color-secondary);
+}
+.voice-editor :deep(textarea) {
+  line-height: 1.75;
+}
+.voice-editor__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-color-secondary);
+  line-height: 1.6;
+}
 </style>

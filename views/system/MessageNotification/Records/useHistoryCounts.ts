@@ -21,7 +21,7 @@ export function useHistoryCounts(adapter: NotificationHistoryAdapter, allowed: R
       const result = await adapter.count(cloneNotificationValue(filter.value), controller.signal)
       if (current !== generation) return
       counts.value = result
-      countState.value = 'ready'
+      countState.value = result ? 'ready' : 'unavailable'
     } catch (error) {
       if (current === generation) countState.value = classifyNotificationFailure(error)
     }

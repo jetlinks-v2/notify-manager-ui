@@ -20,11 +20,34 @@ const { t, caller, channelName, code, displayTime } = props.preview
 const { signedText, characterCount } = useSmsTemplatePreviewVisual(props.preview)
 </script>
 
-<style scoped>
-.sms-preview { min-width: 0; }
-.sms-preview__timestamp { margin: var(--space-1) 0 var(--space-3); color: var(--text-color-secondary); text-align: center; }
-.sms-preview__bubble { max-width: 93%; padding: var(--space-3); background: var(--jet-theme-bg-container); color: var(--text-color); border-radius: var(--r-3); }
-.sms-preview__count { margin: var(--space-2) 0 0; color: var(--jet-theme-text-secondary); text-align: center; }
-.sms-preview__code { margin: var(--space-3) 0 0; color: var(--text-color-secondary); text-align: center; overflow-wrap: anywhere; }
-.sms-preview__code code { color: var(--jet-theme-text-secondary); }
+<style scoped lang="less">
+.sms-preview {
+  min-width: 0;
+}
+.sms-preview__timestamp {
+  margin: var(--space-1) 0 var(--space-3);
+  color: var(--text-color-secondary);
+  text-align: center;
+}
+.sms-preview__bubble {
+  max-width: 93%;
+  padding: var(--space-3);
+  background: var(--bg-elev);
+  color: var(--text-color);
+  border-radius: var(--r-3);
+}
+.sms-preview__count {
+  margin: var(--space-2) 0 0;
+  color: var(--text-color-secondary);
+  text-align: center;
+}
+.sms-preview__code {
+  margin: var(--space-3) 0 0;
+  color: var(--text-color-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.sms-preview__code code {
+  color: var(--text-color-secondary);
+}
 </style>

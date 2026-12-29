@@ -2,14 +2,10 @@
   <section v-for="group in work.kinds.value" :key="group" class="notification-channels__members" :aria-label="t(`messageNotification.recipients.${group}`)">
     <h3>{{ t(`messageNotification.recipients.${group}`) }}</h3>
     <p>{{ t(`messageNotification.recipients.${group}Help`) }}</p>
-    <WechatMembersSummary v-if="canManage" :model="summary(group)" summary-key="messageNotification.recipients.summary"
+    <WechatMembersSummary :available="canManage" :model="summary(group)" summary-key="messageNotification.recipients.summary"
       @match="work.autoMatchAndSave(group)" @reload="work.refreshGroup(group)">
-      <a-button size="small" :disabled="disabled || work.open.value || work.summaries.value[group].state === 'loading'" @click="work.show(group)">{{ t('messageNotification.members.manage') }} ›</a-button>
+      <j-permission-button size="small" :has-permission="canManage" :disabled="disabled || work.open.value || work.summaries.value[group].state === 'loading'" @click="work.show(group)">{{ t('messageNotification.members.manage') }} ›</j-permission-button>
     </WechatMembersSummary>
-    <a-space v-else wrap>
-      <a-button size="small" disabled>{{ t('messageNotification.members.autoMatch') }}</a-button>
-      <a-button size="small" disabled>{{ t('messageNotification.members.manage') }} ›</a-button>
-    </a-space>
   </section>
   <div v-if="(work.error.value && !work.open.value) || work.saved.value" class="recipient-groups__feedback">
     <a-alert v-if="work.error.value && !work.open.value" type="error" show-icon :message="failure" />
@@ -18,16 +14,16 @@
   <JlDrawerShell :key="kind" :open="work.open.value" :title="t(`messageNotification.recipients.${kind}Manage`)" :width="900" @update:open="!$event && emit('close')">
     <WechatMembersSummary v-if="work.loaded.value" summary-key="messageNotification.recipients.summary"
       :model="{ ...work.summaries.value[kind], canAutoMatch: work.canAutoMatchDraft.value && !disabled }" @match="work.autoMatch()" />
-    <a-alert v-if="work.error.value" type="error" show-icon :message="failure">
-      <template v-if="!work.loaded.value || work.error.value === 'conflict'" #action>
+    <a-alert v-if="work.error.value && work.loaded.value" type="error" show-icon :message="failure">
+      <template v-if="work.error.value === 'conflict'" #action>
         <a-button size="small" :disabled="work.loading.value || work.busy.value" @click="emit('reload')">{{ t('messageNotification.members.retryRead') }}</a-button>
       </template>
     </a-alert>
-    <a-alert v-else-if="work.matchCount.value === 0" type="info" show-icon :message="t('messageNotification.members.noMatches')" />
-    <RecipientMappingTable v-if="work.open.value" :work="work" />
+    <a-alert v-else-if="work.loaded.value && work.matchCount.value === 0" type="info" show-icon :message="t('messageNotification.members.noMatches')" />
+    <RecipientMappingTable v-if="work.open.value" :work="work" :failure="failure" @reload="emit('reload')" />
     <template #foot><StickyActionBar position="inline">
       <a-button :disabled="work.busy.value" @click="emit('close')">{{ t('messageNotification.common.close') }}</a-button>
-      <a-button type="primary" :loading="work.busy.value" :disabled="!work.canSave.value" @click="work.requestSave()">{{ t('messageNotification.members.save') }}</a-button>
+      <j-permission-button type="primary" :has-permission="canManage" :loading="work.busy.value" :disabled="!work.canSave.value" @click="work.requestSave()">{{ t('messageNotification.members.save') }}</j-permission-button>
     </StickyActionBar></template>
   </JlDrawerShell>
 </template>
@@ -56,6 +52,10 @@ const failure = computed(() => {
 })
 </script>
 
-<style scoped>
-.recipient-groups__feedback { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+<style scoped lang="less">
+.recipient-groups__feedback {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
 </style>

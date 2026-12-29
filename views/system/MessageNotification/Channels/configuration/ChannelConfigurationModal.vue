@@ -1,6 +1,6 @@
 <template>
   <a-modal class="channel-configuration-modal" :open="model.open" :title="title" :width="520" centered destroy-on-close :mask-closable="false" :closable="!model.busy" :keyboard="!model.busy" @cancel="emit('close')">
-    <a-form layout="vertical" :required-mark="false" @submit.prevent="emit('save')">
+    <a-form class="channel-configuration-modal__body" layout="vertical" :required-mark="false" @submit.prevent="emit('save')">
       <a-form-item :label="nameLabel" :validate-status="model.nameError ? 'error' : undefined" :help="model.nameError" :extra="model.isRobot ? t('messageNotification.channels.robot.nameHint') : undefined">
         <a-input :value="model.name" :disabled="model.disabled" :aria-label="nameLabel" :aria-invalid="!!model.nameError" :placeholder="model.isRobot ? t('messageNotification.channels.robot.namePlaceholder') : undefined" autocomplete="off" autofocus @update:value="emit('change', 'name', $event)" />
       </a-form-item>
@@ -36,8 +36,10 @@ const title = computed(() => t(`messageNotification.channels.${props.model.isRob
 const nameLabel = computed(() => t(props.model.isRobot ? 'messageNotification.channels.robot.name' : 'messageNotification.channels.fields.name'))
 </script>
 
-<style>
-.channel-configuration-modal .ant-modal-header { background: transparent; }
-.channel-configuration-modal .ant-modal-header .ant-modal-title { padding-bottom: 0; }
-.channel-configuration-modal .ant-modal-footer { border-top: 1px solid var(--line); }
+<style scoped lang="less">
+.channel-configuration-modal__body {
+  max-height: calc(100vh - 13rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
 </style>

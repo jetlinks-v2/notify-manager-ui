@@ -1,4 +1,4 @@
-import { getModuleRoutesMap } from '@jetlinks-web/utils'
+import { getModuleRoutesMap } from '@jetlinks-web-core/utils'
 import { moduleRegistry } from '@jetlinks-web-core/utils/module-registry'
 import registerSetting from './register'
 import { name } from './package.json'

@@ -23,16 +23,77 @@ defineEmits<{ (event: 'insert', id: string): void }>()
 const { t, groups } = useTemplateVariablePanel(props)
 </script>
 
-<style scoped>
-.template-variables { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--jet-theme-bg-container); overflow: hidden; }
-.template-variables header { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--line); }
-.template-variables header p { margin: 0; color: var(--text-color-secondary); font-size: var(--fs-12); }
-.template-variables__list { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
-.template-variables section { padding-block: var(--space-2); }
-.template-variables__group { padding: 0 var(--space-3) var(--space-1); color: var(--text-color-secondary); }
-.template-variables__list button { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); width: 100%; min-height: 1.875rem; padding: var(--space-1) var(--space-3); border: 0; background: transparent; text-align: left; cursor: pointer; }
-.template-variables__list button:hover, .template-variables__list button:focus-visible { background: var(--bg-sunken); }
-.template-variables__list button:disabled { cursor: default; opacity: .6; }
-.template-variables__name { min-width: 0; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.template-variables__sample { min-width: 0; max-width: 52%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-color-secondary); }
+<style scoped lang="less">
+.template-variables {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+.template-variables header {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+.template-variables header p {
+  margin: 0;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-variables__list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.template-variables section {
+  padding-block: var(--space-2);
+}
+.template-variables__group {
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--text-color-secondary);
+}
+.template-variables__list button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 1.875rem;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.template-variables__list button:hover,
+.template-variables__list button:focus-visible {
+  background: var(--bg-sunken);
+}
+.template-variables__list button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.template-variables__name {
+  min-width: 0;
+  color: var(--primary-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.template-variables__sample {
+  min-width: 0;
+  max-width: 52%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-color-secondary);
+}
 </style>

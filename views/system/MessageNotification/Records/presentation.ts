@@ -20,6 +20,11 @@ export function historyChannelIcon(type: NotificationEnum | undefined): string {
 
 const defaultChineseStateTexts = new Set(['成功', '发送成功', '失败', '发送失败', '重试中', '取消', '已取消'])
 
+export function historyStateStatus(state?: string) {
+  if (state === 'success' || state === 'error') return state
+  return state === 'retrying' ? 'processing' : 'default'
+}
+
 /** Preserve custom backend EnumDict text; localize known raw/default Chinese state values. */
 export function historyStateLabel(value: NotificationEnum | undefined, t: Translate): string {
   const state = notificationEnumValue(value)

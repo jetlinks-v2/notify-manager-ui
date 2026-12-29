@@ -6,13 +6,15 @@
     <a-alert v-if="directoryFailure && !failure" type="warning" show-icon :message="t('messageNotification.templates.directoryError')">
       <template #action><a-button size="small" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
     </a-alert>
-    <a-spin wrapper-class-name="template-directory__list" :spinning="state === 'loading' || directoryState === 'loading'">
-      <a-alert v-if="failure" type="warning" show-icon :message="t(`messageNotification.templates.${state}`)">
+    <div class="template-directory__list">
+      <a-skeleton v-if="state === 'idle' || state === 'loading' || directoryState === 'loading'"
+        active :title="false" :paragraph="{ rows: 8, width: ['80%', '60%', '72%', '65%', '85%', '60%', '70%', '55%'] }" />
+      <a-alert v-else-if="failure" type="warning" show-icon :message="t(`messageNotification.templates.${state}`)">
         <template #action><a-button size="small" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
       </a-alert>
-      <CloudEmpty v-else-if="!visibleTemplates.length" :description="t('messageNotification.templates.empty')" />
+      <CloudEmpty v-else-if="!visibleTemplates.length && !directoryFailure" :description="t('messageNotification.templates.empty')" />
       <a-tree
-        v-else
+        v-else-if="visibleTemplates.length"
         class="template-directory__tree"
         block-node
         :show-line="{ showLeafIcon: false }"
@@ -31,7 +33,7 @@
           </span>
         </template>
       </a-tree>
-    </a-spin>
+    </div>
   </div>
 </template>
 
@@ -54,12 +56,38 @@ const emit = defineEmits<{ (event: 'select', id: string): void; (event: 'reload'
 const { t, search, failure, directoryFailure, visibleTemplates, expandedKeys, selectedKeys, expand, select, reload } = useTemplateDirectory(props, emit)
 </script>
 
-<style scoped>
-.template-directory { display: flex; flex-direction: column; gap: var(--space-4); overflow: hidden; }
-.template-directory > .ant-input-affix-wrapper { flex-shrink: 0; }
-.template-directory__list { flex: 1; min-height: 0; overflow: auto; }
-.template-directory__node { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
-.template-directory__node--unconfigured { color: var(--jet-theme-text-secondary); }
-.template-directory__icon { flex: 0 0 auto; color: var(--accent); }
-.template-directory__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+<style scoped lang="less">
+.template-directory {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow: hidden;
+}
+.template-directory > .ant-input-affix-wrapper {
+  flex-shrink: 0;
+}
+.template-directory__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.template-directory__node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.template-directory__node--unconfigured {
+  color: var(--text-color-secondary);
+}
+.template-directory__icon {
+  flex: 0 0 auto;
+  color: var(--primary-color);
+}
+.template-directory__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

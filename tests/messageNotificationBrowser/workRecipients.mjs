@@ -182,7 +182,7 @@ async function verifyTagMapping(width) {
     const popup = page.locator('.ant-select-dropdown:visible').filter({ has: page.locator('.ant-select-item-option') })
     const option = label => popup.locator('.ant-select-item-option').getByText(label, { exact: true })
     await shortcut('全部 18').waitFor()
-    await group.locator('.ant-pagination-item-2').click()
+    await group.locator('.ant-pagination-next').click()
     await row('role-inspector').waitFor()
     await button(group, '自动匹配').click()
     await row('role-inspector').getByText('未保存').waitFor()

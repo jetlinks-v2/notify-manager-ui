@@ -35,7 +35,8 @@ function load(filename) {
   const { code } = transformSync(source, { loader: 'ts', format: 'cjs', supported: { 'dynamic-import': false } })
   const module = { exports: {} }
   const imports = name => {
-    if (name.endsWith('.css')) return {}
+    if (name.endsWith('.css') || name.endsWith('.less')) return {}
+    if (name === '@jetlinks-web-core/components/SkeletonText' || name === '@jetlinks-web-core/components/StatusTag/index.vue') return { __esModule: true, default: () => null }
     if (Object.hasOwn(dependencies, name)) return dependencies[name]
     if (name.startsWith('.')) {
       let path = resolve(dirname(filename), name)

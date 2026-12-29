@@ -12,6 +12,7 @@ const require = createRequire(import.meta.url)
 const root = resolve(import.meta.dirname, '../views/system/MessageNotification/Templates')
 const cache = new Map()
 const dependencies = {
+  '@jetlinks-web-core/components/StatusTag/index.vue': { __esModule: true, default: { setup: (_, { slots }) => () => vue.h('span', slots.default?.()) } },
   vue, 'vue-i18n': { useI18n: () => ({ t: key => key }) },
   '@notify-manager-ui/api/notice-center': {}, '@jetlinks-web/core': { request: {} },
 }
@@ -138,7 +139,6 @@ test('webhook request preview escapes body markup and omits unsupported signatur
     webhookBody: vue.ref('{"content":"<script>unsafe()</script>"}'), contextAsBody: vue.ref(false),
   }
   const app = vue.createSSRApp({ render: () => vue.h(WebhookPreview, { preview }) })
-  app.component('a-tag', { setup: (_, { slots }) => () => vue.h('span', slots.default?.()) })
   const html = await renderToString(app)
   assert.match(html, /POST/)
   assert.match(html, /https:\/\/example.test\/hook/)

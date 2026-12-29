@@ -14,7 +14,15 @@ const props = defineProps({ text: { type: String, required: true }, markdown: { 
 const { blocks } = useTemplateMessageText(props)
 </script>
 
-<style scoped>
-.template-message-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; }
-.template-message-text__heading { margin: 0 0 var(--space-2); font-weight: 600; line-height: 1.5; }
+<style scoped lang="less">
+.template-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+}
+.template-message-text__heading {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+  line-height: 1.5;
+}
 </style>

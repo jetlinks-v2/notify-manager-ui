@@ -43,11 +43,31 @@ const { t, fieldValue, captureProviderCaret } = props.editor
 const { title, body, robot, mainFields, advancedFields, changeTitle, changeBody } = useDingTalkTemplateEditor(props.editor)
 </script>
 
-<style scoped>
-.ding-editor { min-width: 0; }
-.ding-editor__field { margin-bottom: var(--space-4); }
-.ding-editor__label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); color: var(--text-color-secondary); }
-.ding-editor__label > span { color: var(--text-color-disabled); }
-.ding-editor__hint { margin: var(--space-1) 0 0; color: var(--text-color-secondary); line-height: 1.6; }
-.ding-editor__field :deep(textarea) { min-height: 8.75rem; line-height: 1.65; }
+<style scoped lang="less">
+.ding-editor {
+  min-width: 0;
+}
+.ding-editor__field {
+  margin-bottom: var(--space-4);
+}
+.ding-editor__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--text-color-secondary);
+}
+.ding-editor__label > span {
+  color: var(--text-color-disabled);
+}
+.ding-editor__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-color-secondary);
+  line-height: 1.6;
+}
+.ding-editor__field :deep(textarea) {
+  min-height: 8.75rem;
+  line-height: 1.65;
+}
 </style>

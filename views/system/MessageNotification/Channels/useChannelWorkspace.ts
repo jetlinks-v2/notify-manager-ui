@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, type Ref } from 'vue'
-import { randomString } from '@jetlinks-web/utils'
+import { randomString } from '@jetlinks-web-core/utils'
 import { messageNotificationApi, type MessageNotificationApi } from '../../../../api/notice/messageNotification'
 import {
   classifyNotificationFailure, cloneNotificationValue, findNotificationChannel, notificationChannels,

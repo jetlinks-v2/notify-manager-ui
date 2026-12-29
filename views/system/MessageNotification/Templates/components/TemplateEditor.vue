@@ -22,7 +22,8 @@
     </a-form-item>
     <component :is="channelEditor" v-if="channelEditor" :draft="draft" :editor="editor" :disabled="disabled" />
     <template v-else>
-      <a-spin :spinning="metadataState === 'loading' && !known">
+      <a-skeleton v-if="metadataState === 'loading' && !known" active :paragraph="{ rows: 5 }" />
+      <template v-else>
         <a-form-item v-for="field in fields" :key="field.key" :label="t(field.labelKey)" :required="field.required">
           <div @focusin="captureProviderCaret($event, field.path)" @click="captureProviderCaret($event, field.path)" @keyup="captureProviderCaret($event, field.path)" @input="captureProviderCaret($event, field.path)">
             <TemplateProviderField :field="field" :editor="editor" />
@@ -46,7 +47,7 @@
             <TemplateVariableInput v-model:value="draft.templateJson" multiline :rows="14" :disabled="disabled" :aria-label="t('messageNotification.templates.providerContent')" />
           </a-form-item>
         </template>
-      </a-spin>
+      </template>
     </template>
     <VariableDefinitions :variables="usedVariables" :disabled="disabled" @change-type="changeVariableType" @change-format="changeVariableFormat" />
   </a-form>
@@ -108,10 +109,18 @@ const needsConfiguration = computed(() => props.configState !== 'loading'
 defineExpose({ insertVariable, canInsertVariable })
 </script>
 
-<style scoped>
-.template-editor { min-width: 0; }
-.template-editor__hint { margin-bottom: var(--space-2); color: var(--text-color-secondary); }
-.template-editor__intro { margin: 0 0 var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); color: var(--text-color-secondary); }
-.template-editor__tokens { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
-.template-editor__tokens code { margin-left: var(--space-1); color: var(--jet-theme-text-secondary); }
+<style scoped lang="less">
+.template-editor {
+  min-width: 0;
+}
+.template-editor__hint {
+  margin-bottom: var(--space-2);
+  color: var(--text-color-secondary);
+}
+.template-editor__intro {
+  margin: 0 0 var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-color-secondary);
+}
 </style>

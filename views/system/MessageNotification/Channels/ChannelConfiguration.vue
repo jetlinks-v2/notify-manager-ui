@@ -22,7 +22,7 @@
         <MetadataValueItem v-else :key="`${entry.key}-${field.key}`" :item="metadataField(field.key)?.property" :model-value="value" :aria-label="field.label" :disabled="fieldDisabled" @update:model-value="!fieldDisabled && update($event)" />
       </template>
     </InlineEditForm>
-    <a-button v-if="canClearSigningSecret" type="link" danger :disabled="disabled || busy || clearSecretPending" @click="requestClearSigningSecret">{{ t('messageNotification.channels.robot.clearSecret') }}</a-button>
+    <j-permission-button v-if="hasSigningSecret" :has-permission="notificationPermissions.channels.update" type="link" danger :disabled="disabled || busy || clearSecretPending" @click="requestClearSigningSecret">{{ t('messageNotification.channels.robot.clearSecret') }}</j-permission-button>
     <a-modal :open="clearSecretOpen" :title="t('messageNotification.channels.robot.clearSecretTitle')" centered :mask-closable="false" :closable="false" :keyboard="!clearSecretPending" :confirm-loading="clearSecretPending" :ok-text="t('messageNotification.channels.robot.clearSecret')" :cancel-text="t('messageNotification.common.cancel')" :ok-button-props="{ danger: true, disabled: disabled || busy || clearSecretPending }" :cancel-button-props="{ disabled: clearSecretPending }" @ok="clearSigningSecret" @cancel="cancelClearSigningSecret">
       <p>{{ t('messageNotification.channels.robot.clearSecretDescription') }}</p>
       <a-alert v-if="clearSecretError" type="error" show-icon :message="clearSecretError" />
@@ -31,6 +31,7 @@
 </template>
 
 <script setup lang="ts">
+import { notificationPermissions } from '../shared'
 import type { PropType } from 'vue'
 import { InlineEditForm } from '@jetlinks-web-core/components/InlineEditForm'
 import type { ChannelDraftEntry, ChannelFieldChange } from './useChannelWorkspace'
@@ -48,12 +49,20 @@ const emit = defineEmits<{ (event: 'field', key: string, value: unknown, topLeve
 const {
   t, hiddenErrors, formGroups, formMessages, changeValue, metadataField, customPairModel,
   preset, emailOptionsVisible, smtpOptions, selectSmtpHost, filterSmtpOption,
-  canClearSigningSecret, clearSecretOpen, clearSecretPending, clearSecretError, requestClearSigningSecret, cancelClearSigningSecret, clearSigningSecret,
+  canClearSigningSecret: hasSigningSecret, clearSecretOpen, clearSecretPending, clearSecretError, requestClearSigningSecret, cancelClearSigningSecret, clearSigningSecret,
 } = useChannelConfiguration(props, (key, value, topLevel) => emit('field', key, value, topLevel))
 </script>
 
-<style scoped>
-.channel-configuration { min-width: 0; width: 100%; max-width: 55rem; }
-.channel-configuration__error { margin-bottom: var(--space-4); }
-.channel-configuration__host { width: 100%; }
+<style scoped lang="less">
+.channel-configuration {
+  min-width: 0;
+  width: 100%;
+  max-width: 55rem;
+}
+.channel-configuration__error {
+  margin-bottom: var(--space-4);
+}
+.channel-configuration__host {
+  width: 100%;
+}
 </style>

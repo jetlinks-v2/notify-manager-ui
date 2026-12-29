@@ -1,10 +1,14 @@
 <template>
   <div class="recipient-mapping">
-    <MappingFilterBar :terms="terms" :fields="fields" :counts="counts" :disabled="!ready"
+    <MappingFilterBar :terms="terms" :fields="fields" :loading="work.loading.value" :counts="work.loaded.value ? counts : undefined" :disabled="!ready"
       @filter="terms = $event" @status="setStatus" />
-    <a-spin v-if="work.loading.value" />
-    <j-pro-table v-else-if="tableRows.length" class="recipient-mapping__table" mode="TABLE" type="TREE" row-key="id" size="small" no-pagination
-      :columns="columns" :data-source="tableRows" :body-style="{ padding: 0 }" :pagination="pagination" :scroll="{ x: 690 }"
+    <a-skeleton v-if="work.loading.value" active :paragraph="{ rows: 12, width: '100%' }" />
+    <a-result v-else-if="!work.loaded.value && work.error.value"
+      :status="work.error.value === 'forbidden' ? '403' : work.error.value === 'unavailable' ? 'info' : 'error'" :title="failure">
+      <template #extra><a-button :disabled="work.busy.value" @click="emit('reload')">{{ t('messageNotification.members.retryRead') }}</a-button></template>
+    </a-result>
+    <j-pro-table v-else-if="work.loaded.value && tableRows.length" class="recipient-mapping__table" mode="TABLE" type="TREE" row-key="id" size="small" no-pagination
+      :columns="columns" :data-source="pageRows" :body-style="{ padding: 0 }" :scroll="{ x: 690 }"
       :expanded-row-keys="expandedKeys" @expandedRowsChange="expandedKeys = $event">
       <template #label="row">
         {{ row.label }}
@@ -13,10 +17,10 @@
       <template #external="row">
         <span v-if="row.externalId">{{ row.externalLabel ? `${row.externalName} · ${row.externalId}` : row.externalId }}</span>
         <span v-else>—</span>
-        <a-tag v-if="row.pending" color="processing">{{ t('messageNotification.channels.draft') }}</a-tag>
+        <StatusTag :bordered="false" v-if="row.pending" status="processing">{{ t('messageNotification.channels.draft') }}</StatusTag>
       </template>
       <template #status="row">
-        <a-tag :color="row.mappingStatus === 'bound' ? 'success' : row.mappingStatus === 'invalid' ? 'error' : 'default'">{{ t(`messageNotification.members.filter.${row.mappingStatus}`) }}</a-tag>
+        <StatusTag :bordered="false" :status="row.mappingStatus === 'bound' ? 'success' : row.mappingStatus === 'invalid' ? 'error' : 'default'">{{ t(`messageNotification.members.filter.${row.mappingStatus}`) }}</StatusTag>
       </template>
       <template #action="row">
         <div v-if="!row.contextOnly" class="recipient-mapping__actions">
@@ -36,25 +40,47 @@
     <CloudEmpty v-else-if="work.loaded.value" :description="t('messageNotification.recipients.noOptions')">
       <a-button v-if="terms.length" type="link" @click="terms = []">{{ t('messageNotification.recipients.clearFilters') }}</a-button>
     </CloudEmpty>
+    <CorePagination v-if="work.loaded.value && !work.loading.value" v-bind="pagination" />
   </div>
 </template>
 
 <script setup lang="ts">
+import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
+import CorePagination from '@jetlinks-web-core/components/CorePagination'
 import { Select, TreeSelect } from 'ant-design-vue'
 import MappingFilterBar from './MappingFilterBar.vue'
 import { useRecipientMappingTable } from './useRecipientMappingTable'
 import type { WorkRecipientsWorkspace } from './useWorkRecipients'
 
-const props = defineProps<{ work: WorkRecipientsWorkspace }>()
-const { t, terms, ready, isDepartment, fields, counts, columns, tableRows, expandedKeys, pagination,
+const props = defineProps<{ work: WorkRecipientsWorkspace; failure: string }>()
+const emit = defineEmits<{ reload: [] }>()
+const { t, terms, ready, isDepartment, fields, counts, columns, tableRows, expandedKeys, pagination, pageRows,
   editingId, duplicateRoleNames, pickerProps, chooseLabel, unbindTitle, choose, closePicker, setStatus } = useRecipientMappingTable(props.work)
 </script>
 
-<style scoped>
-.recipient-mapping { display: grid; gap: var(--space-3); min-width: 0; }
-.recipient-mapping__table { min-width: 0; }
-.recipient-mapping__actions { display: flex; align-items: center; gap: var(--space-2); }
-.recipient-mapping__actions > .ant-btn { padding-inline: 0; }
-.recipient-mapping__picker { width: 100%; }
-.recipient-mapping__role-id { display: block; color: var(--text-color-secondary); overflow-wrap: anywhere; }
+<style scoped lang="less">
+.recipient-mapping {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.recipient-mapping__table {
+  min-width: 0;
+}
+.recipient-mapping__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.recipient-mapping__actions > .ant-btn {
+  padding-inline: 0;
+}
+.recipient-mapping__picker {
+  width: 100%;
+}
+.recipient-mapping__role-id {
+  display: block;
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
+}
 </style>

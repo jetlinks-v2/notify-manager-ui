@@ -45,6 +45,9 @@ function load(filename) {
     if (name === '@jetlinks-web-core/components/DocumentHelp') return { __esModule: true, default: vue.defineComponent({
       props: ['code', 'helpKey'], setup: props => () => vue.h('span', { 'data-help-code': props.code, 'data-help-key': props.helpKey }),
     }) }
+    if (name === '@jetlinks-web-core/components/ResponsiveToolbar') return { __esModule: true, default: control('ResponsiveToolbar') }
+    if (name === '@jetlinks-web-core/components/SkeletonText') return { __esModule: true, default: control('SkeletonText') }
+    if (name === '@jetlinks-web-core/components/StatusTag/index.vue') return { __esModule: true, default: control('StatusTag') }
     if (name === '@jetlinks-web-core/components/CorePagination') return { __esModule: true, default: control('CorePagination') }
     if (name === 'dompurify') return emailPurifier
     if (name === 'vue-i18n') return { useI18n: () => ({ t }) }
@@ -52,7 +55,7 @@ function load(filename) {
       useRoute: () => io.route,
       useRouter: () => ({ replace: async target => { io.routes.push(target); io.route.query = target.query } }),
     }
-    if (name === '@jetlinks-web/hooks') return { usePermission: () => ({ hasPerm: io.permission }) }
+    if (name === '@jetlinks-web-core/hooks') return { usePermission: () => ({ hasPerm: io.permission }) }
     if (name === '@jetlinks-web-core/store/menu') return { useMenuStore: () => ({ jumpPage: (name, options) => io.jumps.push({ name, options }) }) }
     if (name === '@jetlinks-web/core') return { request: { get: async url => {
       assert.ok(url.startsWith('/notifier/template/'))
@@ -71,7 +74,7 @@ function load(filename) {
       if (io.failure) throw io.failure
       return io.response
     } } }
-    if (name === '@jetlinks-web/utils') return { randomString: () => `key-${++unique}` }
+    if (/^@jetlinks-web(?:-core)?\/utils$/.test(name)) return { randomString: () => `key-${++unique}` }
     if (name === '@jetlinks-web-core/locales') return { global: { t } }
     if (name === '@jetlinks-web-core/components/ConditionFilter') return {
       __esModule: true, ...load(resolve(coreRoot, 'components/ConditionFilter/utils.ts')), default: control('ConditionFilter'),
@@ -279,7 +282,7 @@ test('the selected detail is an isolated snapshot and permission revocation clos
 })
 
 function control(name) {
-  return vue.defineComponent({ name, inheritAttrs: false, setup: (_, { attrs, slots }) => () => vue.h(name, attrs, [slots.default?.(), slots.actions?.()]) })
+  return vue.defineComponent({ name, inheritAttrs: false, setup: (_, { attrs, slots }) => () => vue.h(name, attrs, [slots.default?.(), slots.leading?.(), slots.search?.(), slots.actions?.(), slots.selection?.()]) })
 }
 const renderer = vue.createRenderer({
   createElement: type => ({ type, props: {}, children: [], parent: null }),
@@ -305,7 +308,9 @@ function mount(component, props = {}, adapter) {
     if (adapter) vue.provide(queryModel.notificationHistoryAdapterKey, adapter)
     return () => vue.h(component, props)
   } })
-  for (const name of ['FullPage', 'ContentPanel', 'PageHeader', 'SwitchGroup', 'TableActions', 'TableActionsItem', 'CloudEmpty', 'AIcon', 'a-button', 'a-tooltip', 'a-tag', 'a-space', 'a-divider', 'a-descriptions', 'a-descriptions-item', 'KvGrid', 'CodeBlock', 'j-permission-button', 'j-badge-status']) app.component(name, control(name))
+  for (const name of ['FullPage', 'ContentPanel', 'PageHeader', 'TableActions', 'TableActionsItem', 'CloudEmpty', 'AIcon', 'a-button', 'a-tooltip', 'a-tag', 'a-space', 'a-divider', 'a-descriptions', 'a-descriptions-item', 'KvGrid', 'CodeBlock', 'j-permission-button', 'j-badge-status']) app.component(name, control(name))
+  app.component('a-segmented', vue.defineComponent({ setup: (_, { attrs, slots }) => () =>
+    vue.h('a-segmented', attrs, attrs.options.map(option => slots.label(option))) }))
   app.component('a-result', vue.defineComponent({ setup: (_, { attrs, slots }) => () => vue.h('a-result', attrs, [slots.default?.(), slots.extra?.()]) }))
   app.component('j-pro-table', vue.defineComponent({ props: ['dataSource'], setup: (props, { attrs, slots }) => () => vue.h('j-pro-table', { ...attrs, dataSource: props.dataSource }, [slots.headerLeftRender?.(), props.dataSource?.length ? props.dataSource.flatMap(row => [slots.notifyMessage?.(row), slots.action?.(row)]) : slots.emptyText?.()]) }))
   app.component('JlDrawerShell', vue.defineComponent({ setup: (_, { attrs, slots }) => () => vue.h('JlDrawerShell', attrs, [slots.default?.(), slots.foot?.()]) }))
@@ -317,6 +322,29 @@ test.beforeEach(() => {
   io = { route: vue.reactive({ query: {} }), routes: [], jumps: [], permission: vue.ref(true), calls: [], templateCalls: [], countCalls: [], countResponse: '', response: { success: true, result: { data: [], total: 0 } } }
 })
 
+test('counts keep their own loading, failure and true zero states across refresh', async () => {
+  let finish
+  io.countResponse = new Promise(resolve => { finish = resolve })
+  io.response = { success: true, result: { data: [fixture('active')], total: 1 } }
+  const mounted = mount(load(resolve(pageRoot, 'index.vue')).default)
+  try {
+    await flush()
+    const states = () => walk(mounted.rootNode, node => node.type === 'a-segmented')[0]
+    const length = states().props.options.length
+    assert.equal(walk(states(), node => node.type === 'SkeletonText').length, length)
+    assert.equal(walk(mounted.rootNode, node => node.type === 'j-pro-table')[0].props.dataSource.length, 1)
+    finish('event: error\n\n')
+    await flush()
+    assert.equal(walk(states(), node => node.text === '—').length, length)
+    io.countResponse = 'data: {"state":"success","total":1}\n\n'
+    await walk(mounted.rootNode, node => node.props?.['aria-label'] === 'messageNotification.records.reload')[0].props.onClick()
+    await flush()
+    assert.equal(walk(states(), node => node.text === '0').length, length - 2)
+    assert.equal(io.countCalls.length, 2)
+    assert.equal(io.calls.length, 2)
+  } finally { mounted.unmount() }
+})
+
 test('the default page selects all and queries real history without a status filter', async () => {
   io.response = { success: true, result: { data: [fixture('global')], total: 25 } }
   const Page = load(resolve(pageRoot, 'index.vue')).default
@@ -324,7 +352,7 @@ test('the default page selects all and queries real history without a status fil
   await flush()
   assert.equal(io.calls.length, 1)
   assert.deepEqual(io.calls[0].data, { paging: true, pageIndex: 0, pageSize: 12, sorts: [{ name: 'notifyTime', order: 'desc' }], terms: [] })
-  assert.equal(walk(mounted.rootNode, node => node.type === 'SwitchGroup')[0].props['model-value'], 'all')
+  assert.equal(walk(mounted.rootNode, node => node.type === 'a-segmented')[0].props.value, 'all')
   assert.equal(io.countCalls.length, 1)
   assert.deepEqual(io.countCalls[0].data.filter.terms, [])
   assert.equal(walk(mounted.rootNode, node => node.type === 'j-pro-table')[0].props.dataSource[0].id, 'global')
@@ -388,7 +416,7 @@ for (const termType of ['like', 'nlike']) {
         assert.equal(io.calls.at(-1).data.pageIndex, 1)
         assert.deepEqual(io.calls.at(-1).data.terms[0].terms, output.terms)
         assert.equal(io.countCalls.length, 2)
-        walk(mounted.rootNode, node => node.type === 'SwitchGroup')[0].props.onChange('error')
+        walk(mounted.rootNode, node => node.type === 'a-segmented')[0].props.onChange('error')
         await flush()
         assert.equal(io.calls.length, 4)
         assert.equal(io.calls.at(-1).data.pageIndex, 0)
@@ -436,7 +464,7 @@ test('route codec, status and pagination produce one request per committed chang
   reloaded.unmount()
 })
 
-test('real page renders unavailable HTTP feedback with zero default counts and no statistics retry or enabled export', async () => {
+test('unavailable history shows no fabricated counts or selection actions', async () => {
   io.failure = { response: { status: 405 } }
   const Page = load(resolve(pageRoot, 'index.vue')).default
   const mounted = mount(Page)
@@ -445,13 +473,9 @@ test('real page renders unavailable HTTP feedback with zero default counts and n
   assert.equal(io.calls.length, 1)
   assert.equal(feedback.props.title, 'messageNotification.records.feedback.unavailable')
   assert.equal(walk(mounted.rootNode, node => node.type === 'CorePagination').length, 0)
-  const unavailableActions = walk(mounted.rootNode, node => node.type === 'a-button')
-    .filter(button => walk(button, node => node.text?.includes('messageNotification.records.export') || node.text?.includes('messageNotification.records.retrySend')).length)
-  assert.equal(unavailableActions.length, 1)
-  assert.ok(unavailableActions.every(button => button.props.disabled === '' || button.props.disabled === true))
-  const switchGroup = walk(mounted.rootNode, node => node.type === 'SwitchGroup')[0]
-  assert.ok(switchGroup.props.options.every(option => option.count === 0))
-  assert.equal(walk(mounted.rootNode, node => node.text?.includes('messageNotification.records.reloadCounts')).length, 0)
+  assert.equal(walk(mounted.rootNode, node => node.text?.includes('messageNotification.records.exportSelected')).length, 0)
+  const segmented = walk(mounted.rootNode, node => node.type === 'a-segmented')[0]
+  assert.equal(walk(segmented, node => node.text === '—').length, segmented.props.options.length)
   mounted.unmount()
 })
 
@@ -470,7 +494,7 @@ test('real detail renders requested fields and failure reasons only for failed r
   await flush()
   assert.deepEqual(emailBodies(mounted.rootNode), ['<p>Saved <strong>notice</strong></p>'])
   assert.equal(walk(mounted.rootNode, node => node.type === 'CodeBlock').length, 0)
-  assert.ok(walk(mounted.rootNode, node => node.type === 'a-button').some(button => walk(button, node => node.text === 'Template display name').length))
+  assert.ok(walk(mounted.rootNode, node => node.type === 'j-permission-button').some(button => walk(button, node => node.text === 'Template display name').length))
   assert.deepEqual(walk(mounted.rootNode, node => node.type === 'dt').map(node => node.text), [
     'messageNotification.records.field.notifyTime',
     'messageNotification.records.field.channel', 'messageNotification.records.field.receiver',
@@ -527,8 +551,8 @@ test('record list previews email formatting and opens the full content with focu
   filter.props.onChange(codec.buildQueryFilter(receiverTerms, fields))
   await flush()
   assert.equal(requests.length, 2)
-  const switchGroup = walk(mounted.rootNode, node => node.type === 'SwitchGroup')[0]
-  switchGroup.props.onChange('cancel')
+  const segmented = walk(mounted.rootNode, node => node.type === 'a-segmented')[0]
+  segmented.props.onChange('cancel')
   await flush()
   assert.equal(requests.length, 3)
   assert.equal(io.route.query.state, 'cancel')

@@ -2,7 +2,7 @@
   <TemplateFieldRenderer :field="field" :value="editor.fieldValue(field)" @update="editor.changeField(field, $event)"
     @activate="editor.activateProviderField" @load-options="editor.loadRemoteOptions">
     <template #text-input="input">
-      <TemplateVariableInput :value="input.value" :placeholder="input.placeholder" :aria-label="editor.t(field.labelKey)"
+      <TemplateVariableInput class="template-provider-field__input" :value="input.value" :placeholder="input.placeholder" :aria-label="editor.t(field.labelKey)"
         :disabled="field.disabled" :maxlength="field.maxLength" :multiline="field.kind !== 'input'" :rows="field.rows || 5"
         @update:value="editor.changeField(field, $event)" />
     </template>
@@ -21,3 +21,10 @@ defineProps({
   editor: { type: Object as PropType<TemplateEditorController>, required: true },
 })
 </script>
+
+<style scoped lang="less">
+.template-provider-field__input {
+  flex: 1;
+  min-width: 0;
+}
+</style>

@@ -26,10 +26,29 @@ const emit = defineEmits<{ (event: 'change', value: ChannelTestSettings): void }
 const { t, settings, fields, rows, update, updateParameter, addParameter, removeParameter } = useChannelTestSettings(props, value => emit('change', value))
 </script>
 
-<style scoped>
-.channel-test-settings { display: grid; gap: var(--space-4); min-width: 0; }
-.channel-test-settings__field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.channel-test-settings__hint { color: var(--text-color-secondary); font-size: var(--fs-12); }
-.channel-test-settings__parameter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
-.channel-test-settings__add { align-self: flex-start; }
+<style scoped lang="less">
+.channel-test-settings {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.channel-test-settings__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.channel-test-settings__hint {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.channel-test-settings__parameter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
+}
+.channel-test-settings__add {
+  align-self: flex-start;
+}
 </style>

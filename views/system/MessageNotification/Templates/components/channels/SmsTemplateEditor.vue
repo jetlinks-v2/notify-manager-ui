@@ -22,11 +22,29 @@ const { t } = props.editor
 const { mainFields, advancedFields } = useSmsTemplateEditorVisual(props.editor)
 </script>
 
-<style scoped>
-.sms-editor { min-width: 0; }
-.sms-editor__notice { margin-bottom: var(--space-4); background: var(--bg-sunken); border-color: var(--line); color: var(--jet-theme-text-secondary); }
-.sms-editor :deep(.ant-form-item) { margin-bottom: var(--space-4); }
-.sms-editor :deep(.ant-form-item-label > label) { color: var(--jet-theme-text-secondary); }
-.sms-editor :deep(textarea) { color: var(--text-color); line-height: 1.75; }
-.sms-editor__hint { margin: var(--space-1) 0 0; color: var(--text-color-secondary); line-height: 1.6; }
+<style scoped lang="less">
+.sms-editor {
+  min-width: 0;
+}
+.sms-editor__notice {
+  margin-bottom: var(--space-4);
+  background: var(--bg-sunken);
+  border-color: var(--line);
+  color: var(--text-color-secondary);
+}
+.sms-editor :deep(.ant-form-item) {
+  margin-bottom: var(--space-4);
+}
+.sms-editor :deep(.ant-form-item-label > label) {
+  color: var(--text-color-secondary);
+}
+.sms-editor :deep(textarea) {
+  color: var(--text-color);
+  line-height: 1.75;
+}
+.sms-editor__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-color-secondary);
+  line-height: 1.6;
+}
 </style>

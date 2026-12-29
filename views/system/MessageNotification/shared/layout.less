@@ -2,6 +2,7 @@
   min-width: 0;
   gap: var(--space-4);
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .notification-page__layout {
@@ -23,13 +24,12 @@
 .notification-page__title {
   flex: 0 0 auto;
   margin: 0;
-  color: var(--jet-theme-text-title);
+  color: var(--text-color);
   font-size: var(--fs-18);
   font-weight: 600;
   line-height: var(--lh-snug);
 }
 
-.notification-page__toolbar,
 .notification-page__actions {
   display: flex;
   flex: 0 0 auto;
@@ -40,16 +40,12 @@
   max-width: 100%;
 }
 
-.notification-page__toolbar {
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
 .notification-page__body {
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .notification-page__feedback {
@@ -59,6 +55,7 @@
   justify-content: center;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 /* 保存栏占据独立行，表单滚动到末尾时不会被操作按钮遮挡。 */
@@ -67,9 +64,4 @@
   justify-content: flex-end;
   padding-top: var(--space-3);
   border-top: 1px solid var(--line);
-}
-
-.notification-page__sidebar :deep(.ant-menu) {
-  background: transparent;
-  border-inline-end: 0;
 }

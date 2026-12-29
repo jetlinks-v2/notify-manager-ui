@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url)
 const root = resolve(import.meta.dirname, '..')
 const ui = resolve(root, '../..')
 const core = resolve(ui, 'jetlinks-web-core/src')
-const utilityPath = require.resolve('@jetlinks-web/utils')
+const utilityPath = resolve(core, 'utils/shared/config.ts')
 const calls = []
 const cache = new Map()
 const dependencies = {
@@ -39,7 +39,7 @@ function evaluate(source, filename) {
   const module = { exports: {} }
   const imports = name => {
     if (Object.hasOwn(dependencies, name)) return dependencies[name]
-    if (name === '@jetlinks-web/utils') return load(utilityPath)
+    if (name === '@jetlinks-web-core/utils' || name.endsWith('/jetlinks-web-core/src/utils/index.ts')) return load(utilityPath)
     if (name === '@jetlinks-web-core/locales' || name.endsWith('/locales/index.ts')) return { __esModule: true, default: translated }
     if (name.endsWith('/utils/module-registry.ts')) return dependencies['@jetlinks-web-core/utils/module-registry']
     if (name === './register' || name === '/register.ts') return { __esModule: true, default: {} }
@@ -65,7 +65,7 @@ function evaluate(source, filename) {
     }
     return createRequire(filename)(name)
   }
-  new Function('require', 'module', 'exports', 'localStorage', 'navigator', 'console', code)(imports, module, module.exports, storage, { language: 'en' }, { log() {} })
+  new Function('require', 'module', 'exports', 'localStorage', 'navigator', 'console', 'window', code)(imports, module, module.exports, storage, { language: 'en' }, { log() {} }, { location: { href: 'https://console.example/' } })
   return module.exports
 }
 function load(filename) {

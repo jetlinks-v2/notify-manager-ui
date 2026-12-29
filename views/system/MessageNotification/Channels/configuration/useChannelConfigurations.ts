@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { onlyMessage } from '@jetlinks-web/utils'
+import { onlyMessage } from '@jetlinks-web-core/utils'
 import { dingTalkRobotChannelId } from '../../shared'
 import type { ChannelPermissions, useChannelWorkspace } from '../useChannelWorkspace'
 import { configurationAddress, configurationBotToken, type ChannelConfigurationAction, type ChannelConfigurationRow } from './configurationPresentation'

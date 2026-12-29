@@ -22,7 +22,7 @@
     </div>
     <span class="template-attachments__hint">{{ t('messageNotification.templates.attachmentHint') }}</span>
     <a-alert v-if="error" type="error" show-icon :message="t(`messageNotification.templates.${error}`)" />
-    <a-modal :open="modalOpen" :title="t('messageNotification.templates.variableAttachment.useVariable')" :ok-text="t('messageNotification.templates.variableAttachment.confirm')" :cancel-text="t('messageNotification.common.cancel')" :ok-button-props="{ disabled }" @ok="confirmVariable" @cancel="closeVariable">
+    <a-modal :open="modalOpen" :mask-closable="false" destroy-on-close :title="t('messageNotification.templates.variableAttachment.useVariable')" :ok-text="t('messageNotification.templates.variableAttachment.confirm')" :cancel-text="t('messageNotification.common.cancel')" :ok-button-props="{ disabled }" @ok="confirmVariable" @cancel="closeVariable">
       <a-form layout="vertical">
         <a-form-item :label="t('messageNotification.templates.variableAttachment.placement')">
           <a-radio-group v-model:value="placement" :disabled="disabled">
@@ -65,15 +65,54 @@ const { t, error, files, beforeUpload, uploadChanged, removeAttachment, variable
   modalOpen, modalError, placement, filename, variableSource, openVariable, closeVariable, confirmVariable, removeVariableAttachment, insertAttachmentImage } = useTemplateAttachments(props, emit)
 </script>
 
-<style scoped>
-.template-attachments { display: flex; flex-direction: column; gap: var(--space-2); }
-.template-attachments__actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2); }
-.template-attachments__actions > :first-child { min-width: 0; flex: 1; }
-.template-attachments__variable { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--r-2); }
-.template-attachments__reference { min-width: 0; flex: 1; display: flex; flex-direction: column; overflow-wrap: anywhere; }
-.template-attachments__reference code { color: var(--jet-theme-text-secondary); }
-.template-attachments__name { color: var(--jet-theme-text); }
-.template-attachments__variable-select :deep(.ant-select-selection-item) { color: var(--jet-theme-primary); }
-.template-attachments__row-actions { display: flex; align-items: center; flex-wrap: wrap; }
-.template-attachments__hint { margin: 0; color: var(--text-color-secondary); }
+<style scoped lang="less">
+.template-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.template-attachments__actions {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.template-attachments__actions > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+.template-attachments__variable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+.template-attachments__reference {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.template-attachments__reference code {
+  color: var(--text-color-secondary);
+}
+.template-attachments__name {
+  color: var(--text-color);
+}
+.template-attachments__variable-select :deep(.ant-select-selection-item) {
+  color: var(--primary-color);
+}
+.template-attachments__row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.template-attachments__hint {
+  margin: 0;
+  color: var(--text-color-secondary);
+}
 </style>

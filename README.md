@@ -614,7 +614,7 @@ Quill 验证（2026-11-12）：统一消息通知回归 **254/254 通过**，其
 
 原样式验证（2026-11-13，范围纠正前）：27 个 Vue 文件的模板及脚本与修改前一致，定向样式门禁与 `git diff --check` 通过；在 `runtime-ui/jetlinks-web-core/` 执行 `node --max_old_space_size=16384 ../node_modules/vite/bin/vite.js build --outDir /tmp/notification-style-build -- --module-name notify-manager-ui` 构建通过（57.53 秒，保留既有构建警告）。在 `runtime-ui/` 执行 `./node_modules/.bin/vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json`，修改前后均为 194 项既有诊断，无新增或移除；完整类型检查未通过，修复既有问题后需重跑，当前没有独立 lint 脚本。日志前缀 `/tmp/notification-style-`。
 
-字体范围纠正验证（2026-11-13）：精确恢复 `Channels/` 下 7 个 Vue、`Records/components/RecordDetail.vue` 和 `shared/layout.css` 的 20 条字号声明及一条空样式规则；这 9 个文件与 HEAD 一致且不再有未提交差异，快照校验确认其余 24 个已修改文件内容未变。8 个恢复 Vue 的 SFC / 样式编译、定向样式门禁和 `git diff --check` 通过；沿用上述构建命令、输出至 `/tmp/notification-font-scope-build`，构建通过（50.11 秒，保留既有 chunk 告警）。本轮只恢复 CSS，脚本与类型契约无变化，类型结果沿用最近的 194 条既有诊断；完整类型检查仍需修复既有问题后重跑。恢复清单与保护校验记录为 `/tmp/notification-font-scope-restoration.json`，构建日志为 `/tmp/notification-font-scope-build.log`。
+字体范围纠正验证（2026-11-13）：精确恢复 `Channels/` 下 7 个 Vue、`Records/components/RecordDetail.vue` 和 `shared/layout.less` 的 20 条字号声明及一条空样式规则；这 9 个文件与 HEAD 一致且不再有未提交差异，快照校验确认其余 24 个已修改文件内容未变。8 个恢复 Vue 的 SFC / 样式编译、定向样式门禁和 `git diff --check` 通过；沿用上述构建命令、输出至 `/tmp/notification-font-scope-build`，构建通过（50.11 秒，保留既有 chunk 告警）。本轮只恢复 CSS，脚本与类型契约无变化，类型结果沿用最近的 194 条既有诊断；完整类型检查仍需修复既有问题后重跑。恢复清单与保护校验记录为 `/tmp/notification-font-scope-restoration.json`，构建日志为 `/tmp/notification-font-scope-build.log`。
 
 交付复核（2026-11-13）：当前模板回归 51/51、菜单集成回归 10/10 通过，20 个变更 Vue 的 SFC / 脚本 / 样式编译及附件区、模板页的定向样式检查通过，`git diff --check` 通过。沿用上述构建命令、输出至 `/tmp/notify-template-delivery-build`，最终模块构建通过（1 分 48 秒，保留既有 chunk 告警）；完整类型检查仍有 194 项既有诊断，对比字段平铺验证记录忽略行列后无新增或移除，修复既有问题后需重跑。日志前缀 `/tmp/notify-template-delivery-`；模块没有独立 lint 脚本，本轮未重新执行真实页面交互验证。
 
@@ -977,6 +977,10 @@ Webhook 和钉钉群机器人通过 `shared/catalog.ts` 的 `multipleConfigurati
 
 ### 产品列表风格对齐
 
+当前三页沿用宿主单层面板。渠道与模板先显示目录、编辑和预览骨架，成功后才展示空态。映射抽屉按成员、角色或部门根节点本地分页，筛选统计包含所有匹配节点。记录页通过 ResponsiveToolbar 组织状态、条件、刷新和跨页导出，统计失败显示「—」。写入入口依据业务状态展示，由权限按钮与原有操作校验共同限制。映射表默认每页 12 条，可切换到 24、48 或 96 条。接口、菜单与数据格式保持兼容。
+
+本次在模块目录运行 `node --test tests/*.test.mjs`，462 项全部通过，覆盖目录、权限、分页、记录查询和统计失败。Vue 模板、作用域 Less 和语义变量检查通过。从 `runtime-ui` 运行 `node_modules/.bin/vue-tsc --noEmit --pretty false --incremental false -p modules/notify-manager-ui/tsconfig.json` 时仍有公共组件等诊断，消息通知三页未报错。未执行生产构建和真实登录态浏览器联调，交付前可用模块浏览器夹具复核实际布局与权限变化。
+
 - 结论：消息通知三页已按用户指定的 `http://localhost:9200/#/resources/devices/products` 及其源码统一页面布局。owning module 为 `runtime-ui/modules/notify-manager-ui`，仅调整本模块的展示层与验证夹具。
 - 已核实差异：2026-11-10 在 9200 登录态查看产品页、渠道页、模板目录及编辑态、记录页。产品页使用连续白底面板、15rem 可折叠左栏、细分隔线、紧凑工具栏与标准表头；通知页额外叠加独立 `PageHeader` 卡片和左右 `ContentPanel`，模板渠道切换悬在面板外，记录表格存在额外内边距。
 - 风格事实源：`runtime-ui/modules/device-manager-ui/views/device/Product/index.vue`、同目录 `components/ProductCategoryTree.vue`；复用当前 core 的 `FullPage`、`EqualHeightColumns`、`ConditionFilter`、`TableActions`、`CloudEmpty`、`StickyActionBar`。已核对组件注册、`ContentPanel/README.md` 和 `EqualHeightColumns/README.md`；不复制产品模块的业务组件或私有样式。
@@ -989,7 +993,7 @@ Webhook 和钉钉群机器人通过 `shared/catalog.ts` 的 `multipleConfigurati
 
 - 实施范围：三页 `index.vue` 及必要的展示子组件 / 页面 hook；`index.ts#getContentPanelOverrides` 恢复三页使用项目默认面板，页面内部移除重复面板并使用透明 `FullPage`；相关装配测试、浏览器测试和本节同步更新。新增或调整的文案沿用中英日 i18n，组件保持现有职责边界。
 - 范围之外：不改 `ui/`、产品参考页、core 公共组件、后端、菜单 URL / 权限、API / 数据结构或业务流程；不执行菜单初始化、真实通知发送或业务数据写入；不接入此前暂缓的历史查询。保留现有未提交内容及草稿、密钥、附件保护。
-- 实现入口：`index.ts#getContentPanelOverrides` 返回空配置，由平台提供唯一的 `ContentPanel`；三页 `index.vue` 使用透明 `FullPage` 和 `shared/layout.css`。渠道及模板左栏统一 15rem，复用 `EqualHeightColumns` 的默认间距、分隔线与折叠；渠道工具栏关联操作保留原可见条件。模板目录和表单独立滚动，`StickyActionBar position="inline"` 占据独立底行，预览用细分隔线划分。记录工具栏进入 `j-pro-table#headerLeftRender`，使用 `pro-table__no-padding`、`j-badge-status` 与有可访问名称的图标详情按钮，保留服务端状态文字。
+- 实现入口：`index.ts#getContentPanelOverrides` 返回空配置，由平台提供唯一的 `ContentPanel`；三页 `index.vue` 使用透明 `FullPage` 和 `shared/layout.less`。渠道及模板左栏统一 15rem，复用 `EqualHeightColumns` 的默认间距、分隔线与折叠；渠道工具栏按业务条件展示操作，缺少权限时按钮置灰。模板目录和表单独立滚动，`StickyActionBar position="inline"` 占据独立底行，预览用细分隔线划分。记录工具栏使用独立的 `ResponsiveToolbar`，表格使用 `pro-table__no-padding`、`StatusTag` 与有可访问名称的图标详情按钮，保留服务端状态文字。
 - 本轮验证（2026-11-10）：`node --test modules/notify-manager-ui/tests/messageNotification*.test.mjs` 通过 73/73；实际菜单与 core 装配仍执行生产源码，测试环境显式隔离其他模块的请求和运行时上下文。定向样式检查通过 6 个变更文件，`git diff --check` 通过；工作区无独立 lint 脚本，未将样式检查记为完整 lint。
 - 类型检查：模块 `vue-tsc --noEmit --pretty false -p modules/notify-manager-ui/tsconfig.json` 仍返回 235 项既有诊断；与本轮修改前按文件、诊断代码及信息对比，新增 0、移除 0。日志为 `/tmp/notification-product-style-typecheck-before.log` 和 `/tmp/notification-product-style-typecheck-final.log`；类型检查尚未全绿，既有问题需要单独处理。
 - 构建：通知模块构建通过（26.86 秒），日志 `/tmp/notification-product-style-build-final.log`；沿用已有依赖，以 16 GB 堆上限执行 Vite 模块构建，输出至 `/tmp/notification-product-style-build-final`，保留既有构建警告。本轮未重复全量 runtime 构建。

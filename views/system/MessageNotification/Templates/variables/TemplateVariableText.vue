@@ -6,7 +6,6 @@
 import { computed } from 'vue'
 import { useTemplateVariableEditing } from './catalog'
 import { variableLabel } from './quillVariables'
-import './variableTokens.css'
 
 const props = defineProps({ value: { type: String, default: '' } })
 const context = useTemplateVariableEditing()
@@ -21,3 +20,11 @@ const parts = computed(() => {
   return result
 })
 </script>
+
+<style scoped lang="less">
+@import './variableTokens.less';
+
+.template-variable-token {
+  .variable-token();
+}
+</style>

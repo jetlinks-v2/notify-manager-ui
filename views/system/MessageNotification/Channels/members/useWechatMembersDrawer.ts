@@ -1,3 +1,4 @@
+import { useMappingPagination } from './useMappingPagination'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { WechatMembersWorkspace } from './useWechatMembers'
@@ -38,8 +39,8 @@ export function useWechatMembersFeedback(model: () => WechatMembersSummaryModel)
     const error = model().error || (['error', 'forbidden', 'unavailable'].includes(model().state) ? model().state : '')
     return error ? t(['forbidden', 'error', 'unavailable'].includes(error) ? `messageNotification.state.${error}` : `messageNotification.members.error.${error}`) : ''
   })
-  const canReload = computed(() => model().refreshRequired || ['error', 'unavailable'].includes(model().state))
-  return { t, failure, canReload }
+  const showRetry = computed(() => model().refreshRequired || ['error', 'forbidden', 'unavailable'].includes(model().state))
+  return { t, failure, showRetry }
 }
 
 export function useWechatMembersDrawer(model: () => WechatMembersDrawerModel, assign: (userId: string, memberId?: string) => void) {
@@ -54,8 +55,7 @@ export function useWechatMembersDrawer(model: () => WechatMembersDrawerModel, as
     const collect = (nodes: WechatMemberTreeNode[]): string[] => nodes.flatMap(node => node.memberId === editingRow.value?.memberId && node.kind === 'member' ? [node.key] : collect(node.children || []))
     return collect(memberTree.value)
   })
-  const page = ref(1)
-  const pageSize = ref(20)
+  const { page, pagination, pageRows } = useMappingPagination(() => model().rows, stopEditing)
   function stopEditing() { editingUser.value = '' }
   function edit(userId: string) { if (!model().busy && !model().refreshRequired) editingUser.value = userId }
   function setEditing(userId: string, open: boolean) {
@@ -79,11 +79,8 @@ export function useWechatMembersDrawer(model: () => WechatMembersDrawerModel, as
     if (editingUser.value) searchInput.value?.focus()
   })
   watch(editingUser, () => { memberKeyword.value = '' })
-  function paginate(current: number, size: number) { page.value = current; pageSize.value = size; stopEditing() }
   watch(() => [model().open, model().filterTerms], () => { page.value = 1; stopEditing() }, { deep: true })
-  watch(() => model().rows.length, count => { page.value = Math.min(page.value, Math.max(1, Math.ceil(count / pageSize.value))) })
   watch(() => [model().state, model().busy, model().refreshRequired], stopEditing)
-  const pagination = computed(() => ({ size: 'default' as const, current: page.value, pageSize: pageSize.value, showSizeChanger: true, pageSizeOptions: ['20', '50', '100'], onChange: paginate }))
   const columns = computed(() => [
     { title: t('messageNotification.members.platformUser'), key: 'user', width: 200 },
     { title: t('messageNotification.members.member'), key: 'member', width: 240 },
@@ -100,5 +97,5 @@ export function useWechatMembersDrawer(model: () => WechatMembersDrawerModel, as
     { dataIndex: 'department', title: t('messageNotification.members.department'), search: { type: 'tree', termTypeOptions: ['in', 'nin'], options: departmentOptions.value } },
     mappingStatusField(t),
   ])
-  return { t, columns, filterFields, editingUser, edit, setEditing, selectMember, selectNode, stopEditing, pagination, memberTree, memberKeyword, expandedKeys, selectedKeys, expand, searchInput }
+  return { t, columns, filterFields, editingUser, edit, setEditing, selectMember, selectNode, stopEditing, pagination, pageRows, memberTree, memberKeyword, expandedKeys, selectedKeys, expand, searchInput }
 }
