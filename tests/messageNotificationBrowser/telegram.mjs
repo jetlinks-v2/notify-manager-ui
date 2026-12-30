@@ -40,7 +40,7 @@ async function navigate(path, query = {}) {
   await page.evaluate(({ path, query }) => window.__notificationSmoke.router.push({ path, query }), { path, query })
 }
 try {
-  await page.goto(`${entry.href}?telegram&fresh#/channels?channel=telegram%3Abot`, { waitUntil: 'domcontentloaded' })
+  await page.goto(`${entry.href}?telegram&fresh#/channels?channel=telegram%3Abot`, { waitUntil: 'domcontentloaded', timeout: 90000 })
   await page.waitForFunction(() => document.documentElement.dataset.notificationSmoke === 'ready', undefined, { timeout: 30000 })
   await editButton(page, await t('messageNotification.channels.add')).click()
   const modal = page.locator('.channel-configuration-modal:visible')

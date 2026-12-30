@@ -17,7 +17,7 @@ const cache = new Map()
 
 // Run real message/caret adapters and SSR views while isolating the supplier option requests.
 function load(filename) {
-  if (filename.endsWith('/definition/templateDefaults.ts')) return { prototypePreviewExamples: () => ({ 'detail.targetName': 'Device A', notifyTime: '2026-01-01 12:00:00' }) }
+  if (filename === resolve(templateRoot, 'definition/templateDefaults.ts')) return { prototypePreviewExamples: () => ({ 'detail.targetName': 'Device A', notifyTime: '2026-01-01 12:00:00' }) }
   if (cache.has(filename)) return cache.get(filename)
   let source = readFileSync(filename, 'utf8')
   if (filename.endsWith('.vue')) source = compileScript(parse(source, { filename }).descriptor, { id: filename, inlineTemplate: true }).content
