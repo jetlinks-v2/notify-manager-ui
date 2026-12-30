@@ -13,7 +13,7 @@
         <template #action><a-button size="small" @click="reload">{{ t('messageNotification.templates.reload') }}</a-button></template>
       </a-alert>
       <CloudEmpty v-else-if="!visibleTemplates.length && !directoryFailure" :description="t('messageNotification.templates.empty')" />
-      <a-tree
+      <AutoTree
         v-else-if="visibleTemplates.length"
         class="template-directory__tree"
         block-node
@@ -32,7 +32,7 @@
             <span class="template-directory__name">{{ node.title }}</span>
           </span>
         </template>
-      </a-tree>
+      </AutoTree>
     </div>
   </div>
 </template>

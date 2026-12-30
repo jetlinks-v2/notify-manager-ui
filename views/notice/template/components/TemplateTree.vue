@@ -20,10 +20,11 @@
 		</a-input>
 
 		<div class="template-tree__body">
-			<a-tree
+			<AutoTree
 				v-if="filteredTreeData.length"
 				class="template-tree__tree"
 				block-node
+				density="compact"
 				:show-line="{ showLeafIcon: false }"
 				:tree-data="filteredTreeData"
 				:expanded-keys="currentExpandedKeys"
@@ -63,7 +64,7 @@
                 </a-space>
               </span>
 				</template>
-			</a-tree>
+			</AutoTree>
 
 			<a-spin v-else :spinning="loading">
 				<CloudEmpty

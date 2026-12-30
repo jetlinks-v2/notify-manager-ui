@@ -32,7 +32,7 @@
                 <div v-if="editingUser === record.id" class="wechat-members__member-picker" role="dialog" :aria-label="`${t('messageNotification.members.chooseMember')} · ${record.user.name || record.id}`" @keydown.esc.stop.prevent="stopEditing()">
                   <a-input ref="searchInput" v-model:value="memberKeyword" :placeholder="t('messageNotification.members.searchMember')" :aria-label="t('messageNotification.members.searchMember')" allow-clear><template #prefix><AIcon type="SearchOutlined" /></template></a-input>
                   <div v-if="memberTree.length" class="wechat-members__tree">
-                    <AutoTree block-node :tree-data="memberTree" :expanded-keys="expandedKeys" :selected-keys="selectedKeys" :auto-expand-parent="false" :disabled="model.busy || model.refreshRequired" @expand="expand" @select="selectNode">
+                    <AutoTree block-node density="compact" :show-line="{ showLeafIcon: false }" :tree-data="memberTree" :expanded-keys="expandedKeys" :selected-keys="selectedKeys" :auto-expand-parent="false" :disabled="model.busy || model.refreshRequired" @expand="expand" @select="selectNode">
                       <template #title="node"><span class="wechat-members__tree-node" :title="node.disabled ? t('messageNotification.members.memberOccupied') : node.title">
                         <span class="wechat-members__tree-label"><span>{{ node.title }}</span><span v-if="node.description" class="wechat-members__secondary">{{ node.description }}</span></span>
                         <span v-if="node.kind === 'department'" class="wechat-members__secondary">{{ t('messageNotification.members.departmentCount', { count: node.count }) }}</span>
