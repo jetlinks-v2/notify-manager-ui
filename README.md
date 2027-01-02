@@ -4,6 +4,7 @@
 
 - 菜单入口：`/system/notification/{channels,templates,records}`
 - 页面入口：`views/system/MessageNotification/{Channels,Templates,Records}/index.vue`
+- 对话字段帮助：`shared/pageFields.ts` 仅为当前可查询的页面提供本地化控件说明。成员对应、模板变量和预览随可见状态提供，不传递凭据、联系人、表单值或发送记录。
 - 接口封装：`api/notice/messageNotification.ts`；旧页面及 `api/notice-center.ts` 保留兼容使用
 - 后端接口：`/notifier/config/**`、`/notifier/template/**`、`/notify/channel/**`、`/notify/history/**`、`/notifier/**`
 

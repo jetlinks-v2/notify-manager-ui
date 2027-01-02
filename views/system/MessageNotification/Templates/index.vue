@@ -89,6 +89,9 @@
 </template>
 
 <script setup lang="ts">
+import { useAgentPageFields } from '@jetlinks-web-core/layout/components/AiChat/useAgentPageFields'
+import { notificationRouteNames } from '../shared/navigation'
+import { notificationPageFields } from '../shared/pageFields'
 import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
 import { notificationPermissions } from '../shared'
 import { computed, defineAsyncComponent, ref } from 'vue'
@@ -117,6 +120,15 @@ const {
 } = useTemplatePage()
 const standalonePicker = computed(() => !canManage.value && canQuery.value && workspace.catalogState.value === 'ready')
 const detailLoading = computed(() => [detailState.value, catalogState.value, directoryState.value, listState.value].includes('loading'))
+
+useAgentPageFields(notificationRouteNames.templates, () => {
+  if (!canQuery.value || !['ready', 'empty'].includes(directoryDisplayState.value)) return []
+  const detailVisible = !detailLoading.value && !detailFailure.value && detailState.value === 'ready' && !!draft.value
+  return notificationPageFields('templates', t, {
+    preview: detailVisible && (hasContent.value || editing.value),
+    variables: detailVisible && editing.value,
+  })
+}, 'query')
 </script>
 
 <style scoped lang="less">

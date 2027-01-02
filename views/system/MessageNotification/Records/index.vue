@@ -101,6 +101,9 @@
 </template>
 
 <script setup lang="ts">
+import { useAgentPageFields } from '@jetlinks-web-core/layout/components/AiChat/useAgentPageFields'
+import { notificationRouteNames } from '../shared/navigation'
+import { notificationPageFields } from '../shared/pageFields'
 import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
 import ResponsiveToolbar from '@jetlinks-web-core/components/ResponsiveToolbar'
 import SkeletonText from '@jetlinks-web-core/components/SkeletonText'
@@ -119,6 +122,11 @@ const {
   interactive, commitTerms, changeState, changePage, refresh, openDetail, restoreDetailFocus,
   selectionCount, rowSelection, clearSelection, exportSelected,
 } = useRecordsPage()
+
+useAgentPageFields(notificationRouteNames.records, () => {
+  if (!interactive.value || !['ready', 'empty'].includes(state.value)) return []
+  return notificationPageFields('records', t)
+}, 'query')
 </script>
 
 <style scoped lang="less">

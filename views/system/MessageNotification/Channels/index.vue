@@ -128,6 +128,9 @@
 </template>
 
 <script setup lang="ts">
+import { useAgentPageFields } from '@jetlinks-web-core/layout/components/AiChat/useAgentPageFields'
+import { notificationRouteNames } from '../shared/navigation'
+import { notificationPageFields } from '../shared/pageFields'
 import { defineAsyncComponent } from 'vue'
 import { PlusOutlined, SendOutlined } from '@ant-design/icons-vue'
 import { DingTalk, Email, Sms, Voice, Webhook, WeixinCorp, Telegram } from '@jetlinks-web-core/assets/notice'
@@ -156,6 +159,13 @@ const {
   workChannel, canManageWork, workRecipients, closeWorkRecipients, reloadWorkRecipients, saveMembers, unbindMember,
   members, memberDrawer, canSyncMembers, showMembers, autoMatchMembers, closeMembers, reloadMembers, memberDiscardOpen, decideMemberDiscard, updateMemberFilters, updateMemberStatus, resetMemberFilters,
 } = useChannelsPage()
+
+useAgentPageFields(notificationRouteNames.channels, () => {
+  if (!canQuery.value || !['ready', 'empty'].includes(directoryState.value)) return []
+  return notificationPageFields('channels', t, {
+    members: workChannel.value && !multipleConfigurations.value && configurationVisible.value,
+  })
+}, 'query')
 </script>
 
 <style scoped lang="less">
